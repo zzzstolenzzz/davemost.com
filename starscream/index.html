@@ -39,6 +39,7 @@
     <form id="unlock" class="row">
       <input id="pw" type="password" placeholder="Password" autocomplete="current-password" required>
       <button type="submit">Open</button>
+      <label class="dim" style="display:flex;gap:6px;align-items:center"><input id="remember" type="checkbox">Remember me on this device (30 days)</label>
     </form>
     <p class="dim" id="lockMsg">Your work is encrypted. Enter your password to open it.</p>
     <p class="dim">Hint: dog11</p>
@@ -105,9 +106,15 @@ async function loadList() {
 
 /* ---- screens ---- */
 function show(id) { for (const s of ['lockScreen', 'listScreen', 'editScreen']) $(s).hidden = s !== id; }
+/* remember me: the password is kept in this browser's storage for 30 days; Lock forgets it */
+const REM_KEY = 'starscream-remember', REM_MS = 30 * 864e5;
+function remembered() { try { const r = JSON.parse(localStorage.getItem(REM_KEY)); return r && r.exp > Date.now() ? r.pw : null; } catch (e) { return null; } }
+function remember(pw) { try { localStorage.setItem(REM_KEY, JSON.stringify({pw, exp: Date.now() + REM_MS})); } catch (e) {} }
+function forget() { try { localStorage.removeItem(REM_KEY); } catch (e) {} }
+
 async function lock(msg) {
   if (dirty) await save();  // needs the password: save before forgetting it
-  clearTimeout(idleT);
+  clearTimeout(idleT); forget();
   password = null; auth = null; files = []; cur = null; $('editor').innerHTML = ''; $('reqs').innerHTML = ''; $('pw').value = '';
   $('lockMsg').textContent = msg || 'Locked.'; show('lockScreen');
 }
@@ -145,23 +152,25 @@ async function save() {
   finally { $('saveBtn').disabled = false; }
 }
 
-$('unlock').onsubmit = async e => {
-  e.preventDefault();
-  password = $('pw').value; auth = await authFor(password); $('lockMsg').className = 'dim'; $('lockMsg').textContent = 'Opening…';
-  try { await loadList(); renderList(); bump(); }
+async function unlockWith(pw, keep) {
+  password = pw; auth = await authFor(password); $('lockMsg').className = 'dim'; $('lockMsg').textContent = 'Opening…';
+  try { await loadList(); if (keep) remember(pw); renderList(); bump(); }
   catch (err) {
     const msg = err.status === 401 ? 'Wrong password.' + (err.triesLeft ? ` ${err.triesLeft} tries left before a 15-minute lock.` : '') : err.message;
     await lock(msg); if (err.status === 401 || err.status === 429) $('lockMsg').className = 'dim bad';
   }
-};
+}
+$('unlock').onsubmit = e => { e.preventDefault(); unlockWith($('pw').value, $('remember').checked); };
 $('editor').addEventListener('input', () => { dirty = true; $('status').textContent = 'Unsaved'; countWords(); clearTimeout(saveT); saveT = setTimeout(save, 4000); });
 $('saveBtn').onclick = save;
 document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); save(); } });
 $('backBtn').onclick = async () => { await save(); renderList(); };
 $('lockBtn1').onclick = $('lockBtn2').onclick = () => lock();
 window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
-const bump = () => { clearTimeout(idleT); if (password) idleT = setTimeout(() => lock('Locked after 20 minutes idle.'), IDLE_LOCK_MS); };
+// idle lock only when not remembered (a remembered device would just reopen)
+const bump = () => { clearTimeout(idleT); if (password && !remembered()) idleT = setTimeout(() => lock('Locked after 20 minutes idle.'), IDLE_LOCK_MS); };
 ['keydown', 'mousedown', 'touchstart'].forEach(t => document.addEventListener(t, bump));
+{ const pw = remembered(); if (pw) unlockWith(pw, true); }  // remembered device: open straight away (and extend 30 days)
 </script>
 </body>
 </html>
