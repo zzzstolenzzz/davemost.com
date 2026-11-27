@@ -1,176 +1,175 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Starscream</title>
-<style>
-  :root { --bg:#0f1218; --panel:#171b24; --ink:#e6e9f0; --dim:#8d97ab; --line:#283042; --accent:#6ea8ff; --bad:#ff6b6b; --ok:#3ccf91; }
-  @media (prefers-color-scheme: light) { :root { --bg:#f6f7f9; --panel:#fff; --ink:#1b2130; --dim:#5f6b80; --line:#dde2ea; --accent:#2f6bff; --bad:#d33; --ok:#1a9c63; } }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 80px; }
-  h1 { font-size: 20px; margin: 0 0 16px; letter-spacing: .02em; }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 14px; }
-  input[type=password] { width: 100%; max-width: 340px; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; }
-  button { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--accent); color: #fff; font: inherit; cursor: pointer; }
-  button.ghost { background: transparent; color: var(--ink); }
-  button:disabled { opacity: .5; cursor: default; }
-  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-  .dim { color: var(--dim); font-size: 14px; }
-  .bad { color: var(--bad); } .ok { color: var(--ok); }
-  .item { display: block; width: 100%; text-align: left; background: transparent; color: var(--ink); margin: 6px 0; }
-  .item:hover { border-color: var(--accent); }
-  #editor { min-height: 55vh; padding: 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
-            font: 17px/1.7 Georgia, "Times New Roman", serif; outline: none; }
-  #editor:focus { border-color: var(--accent); }
-  details { margin-bottom: 14px; }
-  summary { cursor: pointer; color: var(--dim); }
-  .bar { position: sticky; top: 0; background: var(--bg); padding: 10px 0; z-index: 2; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
-  [hidden] { display: none !important; }
-</style>
+<script src="/starscream/shim.js"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>STARSCREAM</title>
+  <link rel="icon" href="/starscream/static/favicon.ico" sizes="any">
+  <link rel="stylesheet" href="/starscream/static/style.css">
 </head>
 <body>
-<main>
-  <h1>Starscream</h1>
 
-  <section id="lockScreen" class="panel">
-    <form id="unlock" class="row">
-      <input id="pw" type="password" placeholder="Password" autocomplete="current-password" required>
-      <button type="submit">Open</button>
-      <label class="dim" style="display:flex;gap:6px;align-items:center"><input id="remember" type="checkbox">Remember me on this device (30 days)</label>
-    </form>
-    <p class="dim" id="lockMsg">Your work is encrypted. Enter your password to open it.</p>
-    <p class="dim">Hint: dog11</p>
-  </section>
-
-  <section id="listScreen" hidden>
-    <div class="row" style="justify-content:space-between"><span class="dim">Pushed from home</span><button class="ghost" id="lockBtn1">Lock</button></div>
-    <div id="list" class="panel"></div>
-  </section>
-
-  <section id="editScreen" hidden>
-    <div class="bar row" style="justify-content:space-between">
-      <div><b id="title"></b> <span class="dim" id="words"></span></div>
-      <div class="row"><span class="dim" id="status"></span><button id="saveBtn">Save</button><button class="ghost" id="backBtn">All</button><button class="ghost" id="lockBtn2">Lock</button></div>
+<header class="bar">
+  <div class="ident">
+    <div class="brand">starscream</div>
+    <div class="pickers">
+      <select id="course-week-select" class="week-select"></select>
     </div>
-    <details id="reqWrap"><summary>Requirements</summary><div id="reqs" class="panel"></div></details>
-    <div id="editor" contenteditable="true" spellcheck="true"></div>
+    <div class="pickers">
+      <select id="assignment-select" class="week-select"></select>
+      <button id="delete-assignment" class="link">delete</button>
+    </div>
+    <a class="link nav" href="/plan" title="Every course, with a timeline of how they overlap">Plan</a>
+  </div>
+
+  <div class="controls">
+    <span class="instr-wrap" id="reqsWrap">
+      <button id="reqsBtn" class="link" aria-expanded="false">Week requirements</button>
+      <div class="instr-pop" id="reqsPop">
+        <div class="instr-head">
+          <label class="h" for="reqs-editor">Week requirements</label>
+          <button id="reqsClose" class="link">Close</button>
+        </div>
+        <div id="reqs-editor" class="editor" contenteditable="true"
+             data-placeholder="Paste this week's requirements here."></div>
+      </div>
+    </span>
+    <button id="postedBtn" class="btn tiny" title="Record when you posted this">Mark posted</button>
+    <button id="webPushBtn" class="btn tiny" title="Send this assignment to davemost.com/starscream (encrypted) to work on it away from home">Push to web</button>
+    <button id="webPullBtn" class="btn tiny" title="Bring back the edits you made at davemost.com/starscream">Pull from web</button>
+    <span id="saved" class="saved"></span>
+    <span id="discControls" class="disc-controls">
+      <button id="discAcBtn" class="btn tiny">Autocorrect</button>
+      <button id="discFmtBtn" class="btn tiny">Format</button>
+      <button id="discRpBtn" class="btn tiny">Replace</button>
+      <button id="discItBtn" class="btn tiny" title="Names this course always sets in italics">Italics</button>
+      <span id="discWords" class="status"></span>
+      <span id="discPages" class="status" style="cursor:pointer" title="Last page count, as Word lays the paper out. Recounts after each paste into a draft; click to recount"></span>
+      <span id="discSaved" class="saved"></span>
+      <button id="discLaunchBtn" class="btn-yellow">Launch</button>
+    </span>
+    <input id="target" type="hidden" value="0">
+    <button id="mic" class="btn" hidden>Start dictation</button>
+    <button id="evaluate" class="btn primary">Evaluate</button>
+    <a id="musicBtn" class="btn tiny" href="#" target="_blank" rel="noopener" hidden title="Open the writing playlist">&#9834; Music</a>
+    <span id="mic-status" class="status">idle</span>
+  </div>
+</header>
+
+<section class="progress">
+  <div class="progress-count">
+    <span id="wc">0</span><span class="of">/ <span id="target-out">0</span> words</span>
+  </div>
+  <div class="meter"><div id="bar" class="bar-fill"></div></div>
+  <div class="progress-pct"><span id="pct">0</span>%</div>
+  <div id="eval-meta" class="meta">not evaluated yet</div>
+  <div id="eval-error" class="error" hidden></div>
+</section>
+
+<main class="panels">
+  <section class="panel wickets">
+    <h2>Wickets <span id="wicket-count" class="tally"></span>
+      <button id="refresh-wickets" class="link">refresh</button>
+      <button id="wickets-toggle" class="link">collapse</button>
+    </h2>
+    <div id="wickets-body">
+      <ul id="checklist" class="checklist"></ul>
+      <p id="checklist-empty" class="placeholder">
+        Paste the requirements above and the wickets appear here.
+      </p>
+    </div>
+  </section>
+
+  <div id="splitter" class="splitter" title="Drag to resize"></div>
+
+  <section class="panel panel-tabs">
+    <h2>
+      <button id="tab-materials" class="tab">Materials</button>
+      <button id="tab-draft" class="tab on">Draft</button>
+      <button id="tab-interview" class="tab">Interview</button>
+      <button id="tab-notes" class="tab">Notes</button>
+    </h2>
+
+    <div id="pane-materials" hidden>
+      <div class="mat-bar">
+        <select id="material-select" class="week-select"></select>
+        <button id="material-open" class="link">open pdf</button>
+        <button id="material-remove" class="link">remove</button>
+        <span id="material-meta" class="status"></span>
+        <button id="hl-mode" class="btn tiny" title="Toggle what gets highlighted">Highlight: line</button>
+        <span class="font-ctl">
+          <button id="font-down" class="btn tiny" title="Smaller text">A-</button>
+          <span id="font-size" class="status">16px</span>
+          <button id="font-up" class="btn tiny" title="Larger text">A+</button>
+        </span>
+      </div>
+      <div id="reader" class="reader"></div>
+      <p id="materials-empty" class="placeholder">
+        No materials yet. Drag a PDF anywhere onto this panel to read it here.
+      </p>
+      <div id="mat-veil" class="drop-veil" hidden><span>Drop PDFs to add them as materials</span></div>
+    </div>
+
+    <div id="reply-splitter" class="splitter" title="Drag to resize" hidden></div>
+
+    <div id="pane-draft">
+      <iframe id="discussFrame" hidden title="Discussion editor"></iframe>
+      <h3 class="rh draft-head">Your draft<span id="draft-controls"><span id="draft-words">0 words</span><button id="copy-draft" class="btn" title="Copy your draft to the clipboard">Copy draft</button><button id="copy-prompt" class="btn" title="Assemble the same check for pasting into a Claude project chat">Copy prompt</button></span></h3>
+      <div id="transcript" class="transcript" contenteditable="true" spellcheck="true"
+           data-placeholder="Press Start dictation and talk, or click here and type."></div>
+    </div>
+
+    <div id="pane-interview" hidden>
+      <div id="interview-log" class="qa-log"></div>
+      <div id="current-q" class="current-q"></div>
+      <div id="answer" class="transcript answer" contenteditable="true" spellcheck="true"
+           data-placeholder="Answer out loud - press Start dictation, or type here."></div>
+      <div class="iv-actions">
+        <button id="next-q" class="btn">Save answer &amp; next question</button>
+        <button id="build-draft" class="btn">Build draft from interview</button>
+      </div>
+      <div id="gaps" class="gaps" hidden></div>
+    </div>
+
+    <div id="pane-reply" hidden>
+      <h3 class="rh">The thread<button id="importThread" class="btn tiny" title="Copy the whole thread in Brightspace first - fills in name, subject and post">Import thread</button><span class="rubric-tip">
+        <a href="#" class="rubric-link" tabindex="0" onclick="return false">Reply Rubric</a>
+        <div class="rubric-box" id="rubric-box"></div>
+      </span></h3>
+      <p class="rnote">Give the thread subject, drop the PDF of the article it discusses, and paste the analysis posted in it.</p>
+      <div id="mates"></div>
+      <span id="mates-status" class="status"></span>
+      <div id="reply-veil" class="drop-veil" hidden><span>Drop their article PDF</span></div>
+    </div>
+
+    <div id="pane-reply-out" hidden>
+      <div id="reply-out"></div>
+    </div>
+
+    <div id="pane-notes" hidden>
+      <div class="add-source">
+        <input id="source-url" type="text" placeholder="Paste a source link, or type a citation">
+        <button id="add-source" class="btn">Add source</button>
+      </div>
+      <div id="sources"></div>
+      <p id="sources-empty" class="placeholder">
+        No sources yet. Paste a link above, or drag a PDF anywhere onto this panel.
+      </p>
+      <div id="drop-veil" class="drop-veil" hidden><span>Drop PDFs to add them as sources</span></div>
+    </div>
   </section>
 </main>
 
-<script>
-// Storage: the davemost Worker (/starscream). It checks only a fingerprint of the password; the content is
-// encrypted here with a separate key from the same password, so the Worker never sees your writing.
-const WORKER = 'https://davemost.davemost.workers.dev/starscream';
-const IDLE_LOCK_MS = 20 * 60 * 1000;
-const $ = id => document.getElementById(id);
-let password = null, auth = null, files = [], cur = null, dirty = false, saveT = null, idleT = null;
+<div id="toast" class="toast" hidden>
+  <span id="toast-text"></span>
+  <button id="toast-undo" class="toast-undo">Undo</button>
+</div>
 
-/* ---- crypto: PBKDF2-SHA256 -> AES-256-GCM, same as Starscream's webcopy.py ---- */
-const b64d = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-const b64e = u => btoa(String.fromCharCode(...u));
-async function keyFor(salt, iter) {
-  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
-  return crypto.subtle.deriveKey({name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter}, base, {name: 'AES-GCM', length: 256}, false, ['encrypt', 'decrypt']);
-}
-async function decrypt(box) {
-  const key = await keyFor(b64d(box.salt), box.iter || 250000);
-  const pt = await crypto.subtle.decrypt({name: 'AES-GCM', iv: b64d(box.iv)}, key, b64d(box.ct));
-  return JSON.parse(new TextDecoder().decode(pt));
-}
-async function encrypt(obj) {
-  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = new Uint8Array(await crypto.subtle.encrypt({name: 'AES-GCM', iv}, await keyFor(salt, 250000), new TextEncoder().encode(JSON.stringify(obj))));
-  return {v: 1, iter: 250000, salt: b64e(salt), iv: b64e(iv), ct: b64e(ct)};
-}
-
-/* ---- Worker storage ---- */
-async function authFor(pw) {
-  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('starscream-auth:' + pw)));
-  return [...h].map(b => b.toString(16).padStart(2, '0')).join('');
-}
-async function call(op, extra = {}) {
-  const r = await fetch(WORKER, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({auth, op, ...extra})});
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = new Error(j.error || 'HTTP ' + r.status); e.status = r.status; e.triesLeft = j.triesLeft; throw e; }
-  return j;
-}
-async function loadList() {
-  const j = await call('list');
-  files = [];
-  for (const it of j.items || []) files.push({id: it.key, data: await decrypt(it.box)});
-  files.sort((a, b) => String(b.data.edited_at || b.data.pushed_at).localeCompare(String(a.data.edited_at || a.data.pushed_at)));
-}
-
-/* ---- screens ---- */
-function show(id) { for (const s of ['lockScreen', 'listScreen', 'editScreen']) $(s).hidden = s !== id; }
-/* remember me: the password is kept in this browser's storage for 30 days; Lock forgets it */
-const REM_KEY = 'starscream-remember', REM_MS = 30 * 864e5;
-function remembered() { try { const r = JSON.parse(localStorage.getItem(REM_KEY)); return r && r.exp > Date.now() ? r.pw : null; } catch (e) { return null; } }
-function remember(pw) { try { localStorage.setItem(REM_KEY, JSON.stringify({pw, exp: Date.now() + REM_MS})); } catch (e) {} }
-function forget() { try { localStorage.removeItem(REM_KEY); } catch (e) {} }
-
-async function lock(msg) {
-  if (dirty) await save();  // needs the password: save before forgetting it
-  clearTimeout(idleT); forget();
-  password = null; auth = null; files = []; cur = null; $('editor').innerHTML = ''; $('reqs').innerHTML = ''; $('pw').value = '';
-  $('lockMsg').textContent = msg || 'Locked.'; show('lockScreen');
-}
-const when = iso => iso ? new Date(iso).toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}) : '';
-function renderList() {
-  $('list').innerHTML = files.length ? '' : '<p class="dim">Nothing pushed yet. In Starscream at home, open an assignment and click Push to web.</p>';
-  files.forEach((f, i) => {
-    const b = document.createElement('button'); b.className = 'item';
-    b.innerHTML = `<b></b><br><span class="dim"></span>`;
-    b.querySelector('b').textContent = f.data.name || f.data.key;
-    b.querySelector('span').textContent = `${f.data.course} · week ${f.data.week} · pushed ${when(f.data.pushed_at)}` + (f.data.edited_at ? ` · edited here ${when(f.data.edited_at)}` : '');
-    b.onclick = () => openItem(i);
-    $('list').append(b);
-  });
-  show('listScreen');
-}
-function countWords() { const n = ($('editor').innerText.match(/\S+/g) || []).length; $('words').textContent = n + ' words' + (+cur.data.target_words ? ' / ' + cur.data.target_words : ''); }
-function openItem(i) {
-  cur = files[i]; dirty = false;
-  $('title').textContent = cur.data.name || cur.data.key;
-  $('reqs').innerHTML = cur.data.requirements_html || '<p class="dim">No requirements saved.</p>';
-  $('reqWrap').hidden = !cur.data.requirements_html;
-  $('editor').innerHTML = cur.data.transcript_html || '';
-  $('status').textContent = cur.data.edited_at ? 'Saved ' + when(cur.data.edited_at) : '';
-  countWords(); show('editScreen'); $('editor').focus();
-}
-async function save() {
-  if (!cur || !dirty) return;
-  clearTimeout(saveT); dirty = false; $('status').textContent = 'Saving…'; $('saveBtn').disabled = true;
-  const data = {...cur.data, transcript_html: $('editor').innerHTML, transcript: $('editor').innerText, edited_at: new Date().toISOString()};
-  try {
-    await call('put', {key: cur.id, box: await encrypt(data)});
-    cur.data = data; $('status').innerHTML = '<span class="ok">Saved</span> ' + when(data.edited_at);
-  } catch (e) { dirty = true; $('status').innerHTML = '<span class="bad">Not saved: ' + e.message + '</span>'; }
-  finally { $('saveBtn').disabled = false; }
-}
-
-async function unlockWith(pw, keep) {
-  password = pw; auth = await authFor(password); $('lockMsg').className = 'dim'; $('lockMsg').textContent = 'Opening…';
-  try { await loadList(); if (keep) remember(pw); renderList(); bump(); }
-  catch (err) {
-    const msg = err.status === 401 ? 'Wrong password.' + (err.triesLeft ? ` ${err.triesLeft} tries left before a 15-minute lock.` : '') : err.message;
-    await lock(msg); if (err.status === 401 || err.status === 429) $('lockMsg').className = 'dim bad';
-  }
-}
-$('unlock').onsubmit = e => { e.preventDefault(); unlockWith($('pw').value, $('remember').checked); };
-$('editor').addEventListener('input', () => { dirty = true; $('status').textContent = 'Unsaved'; countWords(); clearTimeout(saveT); saveT = setTimeout(save, 4000); });
-$('saveBtn').onclick = save;
-document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); save(); } });
-$('backBtn').onclick = async () => { await save(); renderList(); };
-$('lockBtn1').onclick = $('lockBtn2').onclick = () => lock();
-window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
-// idle lock only when not remembered (a remembered device would just reopen)
-const bump = () => { clearTimeout(idleT); if (password && !remembered()) idleT = setTimeout(() => lock('Locked after 20 minutes idle.'), IDLE_LOCK_MS); };
-['keydown', 'mousedown', 'touchstart'].forEach(t => document.addEventListener(t, bump));
-{ const pw = remembered(); if (pw) unlockWith(pw, true); }  // remembered device: open straight away (and extend 30 days)
-</script>
+<div id="thes" role="menu" aria-label="Synonyms"></div>
+<script src="/starscream/static/threadparse.js"></script>
+<script src="/starscream/static/refitalic.js"></script>
+<script src="/starscream/static/app.js"></script>
 </body>
 </html>

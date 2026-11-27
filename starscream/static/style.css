@@ -1,0 +1,837 @@
+/* matches the Week 3 draft page's typography (Lato 14.5pt, D2L discussion board default) */
+@font-face{font-family:Lato;font-style:normal;font-weight:400;src:url(fonts/Lato-Regular.woff2) format("woff2")}
+@font-face{font-family:Lato;font-style:normal;font-weight:700;src:url(fonts/Lato-Bold.woff2) format("woff2")}
+@font-face{font-family:Lato;font-style:italic;font-weight:400;src:url(fonts/Lato-Italic.woff2) format("woff2")}
+/* The wordmark face. The file's own family name is "Transformers Movie";
+   @font-face binds it to the name the --display stack asks for. */
+@font-face{font-family:TransformersMovie;src:url(fonts/TransformersMovie.ttf) format("truetype");font-display:swap}
+
+:root {
+  /* palette carried over from JobScrape / Soundwave */
+  --bg:        #000000;
+  --panel:     #161427;
+  --line:      #322c54;
+  --line-sub:  #221e3a;
+  --text:      #f1eefc;
+  --dim:       #9893b8;
+  --accent:    #9b5cff;
+  --accent2:   #21d4fd;
+  --ui-blue:   #a5dfff;
+  --ok:        #3bf0a3;
+  --warn:      #ffc15e;
+  --bad:       #ff5d8f;
+  --glow:      0 0 9px rgba(33, 212, 253, .55);
+  --mono: "JetBrains Mono", "Cascadia Code", "SF Mono", Consolas, monospace;
+  --display: TransformersMovie, "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.55 var(--mono);
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+h2 {
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--dim);
+  font-weight: 600;
+}
+
+/* header: one row - brand, course/week, assignment, then controls at the right */
+
+.bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.ident { display: flex; flex-direction: row; align-items: center; flex-wrap: wrap; gap: 12px 20px; }
+
+.brand {
+  font-family: var(--display);
+  letter-spacing: 6px;
+  color: var(--accent2);
+  font-weight: 700;
+  font-size: 30px;
+  line-height: 1;
+  text-shadow: var(--glow);
+}
+
+.week-select {
+  background: #0b0a16;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 0;
+  padding: 6px 10px;
+  font: inherit;
+  min-width: 250px;
+}
+
+.controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-left: auto; }
+
+#musicBtn, #mic-status { display: none; }
+
+.target-field {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.target-field input {
+  width: 82px;
+  background: #121418;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font: inherit;
+}
+
+.btn {
+  --btn-rgb: 33, 212, 253;
+  background: transparent;
+  color: var(--ui-blue);
+  border: 1px solid rgba(var(--btn-rgb), .75);
+  border-radius: 0;
+  padding: 7px 17px;
+  font: 500 12px/1 var(--mono);
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: filter .12s ease, background .12s ease;
+}
+
+.btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(var(--btn-rgb), .28), rgba(var(--btn-rgb), .08));
+  border-color: rgba(var(--btn-rgb), 1);
+  filter: drop-shadow(0 0 9px rgba(var(--btn-rgb), .6));
+  color: #fff;
+}
+
+.btn:active { transform: translateY(1px); filter: none; }
+.btn:disabled { opacity: .3; cursor: not-allowed; filter: none; }
+.btn.on, .btn.primary { --btn-rgb: 155, 92, 255; color: #fff;
+  background: linear-gradient(180deg, rgba(155,92,255,.30), rgba(155,92,255,.10)); }
+
+.status { color: var(--dim); font-size: 13px; }
+/* requirements editor: a header link that opens a popup to edit in */
+
+.instr-wrap { position: relative; }
+/* invisible strip under the button so the pointer can cross into the popup */
+.instr-wrap::after { content: ""; position: absolute; left: 0; top: 100%; width: 100%; height: 8px; }
+.instr-pop {
+  display: none; position: absolute; left: 0; top: calc(100% + 8px); z-index: 30;
+  width: min(560px, 80vw); max-height: 85vh; overflow-y: auto;
+  padding: 12px 14px; background: var(--panel);
+  border: 1px solid var(--accent2); box-shadow: var(--glow);
+}
+.instr-wrap.open .instr-pop { display: block; }
+.instr-head { display: flex; align-items: center; gap: 12px; margin-bottom: 9px; }
+.instr-head label.h { flex: 1; font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--dim); }
+.saved { font-size: 11px; color: var(--dim); }
+
+.link {
+  background: none;
+  border: 0;
+  color: var(--dim);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  text-decoration: underline;
+  padding: 0;
+}
+
+.link:disabled { opacity: .5; cursor: default; }
+/* handed-in marker: plain until it is set, then it reads as done */
+#postedBtn.is-posted { border-color: var(--ok, #3bf0a3); color: var(--ok, #3bf0a3); }
+/* .link is written for <button>; as an <a> it needs the underline taken off */
+a.link.nav { text-decoration: none; white-space: nowrap; }
+a.link.nav:hover { color: var(--accent2); text-decoration: underline; }
+
+.editor {
+  background: #0b0a16;
+  max-height: 70vh;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  padding: 11px 13px;
+  font-size: 13px;
+}
+
+.editor:focus { outline: 1px solid var(--accent); }
+.editor:empty::before { content: attr(data-placeholder); color: var(--dim); font-style: italic; }
+.editor p { margin: 0 0 8px; }
+.editor ul, .editor ol { margin: 0 0 8px; padding-left: 22px; }
+.editor li > ul, .editor li > ol { margin-bottom: 0; }
+.editor a { color: var(--accent); }
+.editor h1, .editor h2, .editor h3, .editor h4 {
+  font-size: 14px;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text);
+  margin: 0 0 6px;
+  font-weight: 600;
+}
+
+/* progress strip across the top */
+
+.progress {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  flex: 0 0 auto;
+}
+
+.progress-count { font-size: 26px; font-weight: 700; line-height: 1; white-space: nowrap; }
+.progress-count .of { font-size: 13px; font-weight: 400; color: var(--dim); margin-left: 7px; }
+.progress-pct { font-size: 15px; color: var(--dim); white-space: nowrap; }
+
+.meter {
+  height: 8px;
+  background: #121418;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.bar-fill { height: 100%; width: 0; transition: width .3s ease;
+  background: linear-gradient(90deg, var(--accent), var(--accent2));
+  box-shadow: 0 0 10px rgba(33,212,253,.5); }
+
+.meta { color: var(--dim); font-size: 12px; white-space: nowrap; }
+.error { color: #ff8a80; font-size: 12px; grid-column: 1 / -1; word-break: break-word; }
+
+/* panels: wickets left, transcript right */
+
+.panels {
+  flex: 1;
+  display: grid;
+  grid-template-columns: var(--wickets-w, 380px) 5px 1fr;
+  gap: 0;
+  background: var(--line);
+  min-height: 0;
+}
+
+.panel {
+  background: var(--bg);
+  padding: 16px 18px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.panel h2 { margin-bottom: 14px; display: flex; align-items: center; gap: 10px; }
+.wickets { background: #171a1f; }
+
+.transcript {
+  white-space: pre-wrap;
+  font: 14.5pt/1.47 Lato, "Segoe UI", sans-serif;
+  outline: none;
+}
+
+.transcript .interim { color: var(--dim); }
+.transcript:empty::before,
+.editor:empty::before { content: attr(data-placeholder); color: var(--dim); font-style: italic; }
+
+.placeholder { color: var(--dim); font-style: italic; }
+.tally { color: var(--dim); font-weight: 400; letter-spacing: 0; }
+
+.checklist { list-style: none; margin: 0; padding: 0; }
+
+.checklist li {
+  display: flex;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.checklist .box {
+  flex: 0 0 18px;
+  height: 18px;
+  margin-top: 2px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  color: transparent;
+}
+
+.checklist li.done .box { background: var(--ok); border-color: var(--ok); color: #041a12; }
+.checklist li.done .text { color: var(--dim); }
+.checklist .text { font-size: 14px; }
+.checklist .evidence { display: block; margin-top: 3px; font-size: 12px; color: var(--dim); }
+
+/* draft / interview tabs */
+
+.tab {
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--dim);
+  font: 600 12px/1 inherit;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  padding: 0 0 5px;
+  margin-right: 16px;
+  cursor: pointer;
+}
+
+.tab.on { color: var(--accent2); border-bottom-color: var(--accent2);
+          text-shadow: var(--glow); }
+
+.qa-log { margin-bottom: 18px; }
+
+.qa-log .qa { padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
+.qa-log .qa-q { color: var(--dim); font-size: 13px; margin-bottom: 5px; }
+.qa-log .qa-a { font-size: 15px; line-height: 1.6; white-space: pre-wrap; }
+
+.current-q {
+  background: #22262e;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 6px 6px 0;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.current-q:empty { display: none; }
+
+.answer {
+  min-height: 130px;
+  background: #121418;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+
+.answer:focus { outline: 1px solid var(--accent); }
+
+.iv-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+
+.gaps {
+  margin-top: 14px;
+  padding: 11px 13px;
+  border-left: 3px solid #d9a441;
+  background: #241f14;
+  border-radius: 0 6px 6px 0;
+  font-size: 13px;
+}
+
+.gaps h3 { margin: 0 0 6px; font-size: 12px; color: #d9a441; letter-spacing: .5px; }
+.gaps ul { margin: 0; padding-left: 20px; color: var(--dim); }
+
+.pickers { display: flex; align-items: center; gap: 10px; }
+.pickers .week-select { min-width: 250px; }
+
+
+/* enumerated (a)/(b) lists pulled out of run-on wicket text */
+
+.enum { margin: 5px 0 0; padding-left: 4px; list-style: none; }
+.enum li { display: flex; gap: 7px; padding: 2px 0 2px 12px; }
+.enum-tag { color: var(--accent2); flex: 0 0 auto; }
+
+/* draggable divider between the wickets and the draft */
+
+.splitter {
+  background: var(--line);
+  cursor: col-resize;
+  position: relative;
+}
+
+.splitter::after {
+  content: "";
+  position: absolute;
+  inset: 0 -3px;          /* wider grab area than the visible line */
+}
+
+.splitter:hover, .splitter.dragging { background: var(--accent); }
+body.resizing { cursor: col-resize; user-select: none; }
+
+
+/* notes: sources and their snippets */
+
+.add-source { display: flex; gap: 9px; margin-bottom: 16px; }
+
+.add-source input {
+  flex: 1;
+  background: #121418;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 9px 11px;
+  font: inherit;
+}
+
+.add-source input:focus { outline: 1px solid var(--accent); }
+
+.source {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  margin-bottom: 11px;
+  overflow: hidden;
+  background: #171a1f;
+}
+
+.source-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+
+.source-head:hover { background: #1d2128; }
+.source-caret { color: var(--dim); flex: 0 0 auto; width: 10px; font-size: 11px; }
+.source-name { flex: 1; font-weight: 600; font-size: 14px; word-break: break-word; }
+.source-count { color: var(--dim); font-size: 11px; white-space: nowrap; }
+
+.source-open, .source-del {
+  color: var(--dim);
+  text-decoration: none;
+  font-size: 11px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  padding: 0;
+}
+
+.source-open:hover, .source-del:hover { color: var(--accent); }
+
+.source-body { padding: 0 12px 12px; }
+
+.source-url {
+  display: block;
+  color: var(--dim);
+  font-size: 11px;
+  margin-bottom: 8px;
+  word-break: break-all;
+}
+
+.snippets {
+  min-height: 110px;
+  background: #121418;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 11px 13px;
+  font-size: 15px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  outline: none;
+}
+
+.snippets:focus { outline: 1px solid var(--accent); }
+.snippets:empty::before { content: attr(data-placeholder); color: var(--dim); font-style: italic; }
+
+
+/* PDF drag and drop */
+
+#pane-notes { position: relative; }
+
+.drop-veil {
+  position: absolute;
+  inset: -8px;
+  border: 2px dashed var(--accent);
+  border-radius: 9px;
+  background: rgba(245, 197, 24, .09);
+  display: grid;
+  place-items: center;
+  font-weight: 600;
+  color: var(--accent);
+  pointer-events: none;
+  z-index: 5;
+}
+
+.source-kind {
+  flex: 0 0 auto;
+  font-size: 10px;
+  letter-spacing: .5px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #2c313a;
+  color: var(--dim);
+}
+
+.source-kind.pdf { background: #47301a; color: #e8a552; }
+
+
+/* materials reader: always black on white text, whatever the app theme */
+
+#pane-materials { position: relative; }
+
+.mat-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.mat-bar .week-select { min-width: 260px; flex: 0 1 auto; }
+
+.reader {
+  background: #000;
+  color: #fff;
+  border: 1px solid #333;
+  border-radius: 7px;
+  padding: 22px 26px;
+  font-size: 16px;
+  line-height: 1.75;
+}
+
+.reader:empty { display: none; }
+
+.reader .pg {
+  color: #666;
+  font-size: 11px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  margin: 26px 0 10px;
+  border-top: 1px solid #262626;
+  padding-top: 10px;
+}
+
+.reader .pg:first-child { margin-top: 0; border-top: 0; padding-top: 0; }
+
+.reader .line {
+  display: block;
+  padding: 1px 6px;
+  margin: 0 -6px;
+  border-radius: 3px;
+  transition: opacity .12s ease, background-color .12s ease;
+}
+
+/* hovering the reader dims every line, then the hovered one comes back */
+/* mode-specific hover rules live further down */
+
+.reader .blank { height: 10px; }
+
+/* .drop-veil sets display:grid, which outranks the UA [hidden] rule */
+.drop-veil[hidden] { display: none; }
+
+
+/* snippet-captured toast */
+
+.toast {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: #22262e;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--ok);
+  border-radius: 7px;
+  padding: 11px 15px;
+  font-size: 13px;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, .45);
+}
+
+.toast[hidden] { display: none; }
+
+.toast-undo {
+  background: none;
+  border: 0;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  padding: 0;
+}
+
+.reader ::selection { background: #f5c518; color: #000; }
+
+
+.font-ctl { display: flex; align-items: center; gap: 7px; margin-left: auto; }
+.btn.tiny { padding: 4px 10px; font-size: 13px; font-weight: 600; }
+.reader { font-size: var(--reader-size, 16px); }
+
+
+/* highlight focus: whole line, or the sentence it belongs to */
+
+.reader .line { display: block; }
+
+.reader.mode-line:hover .line { opacity: .25; }
+.reader.mode-line .line:hover { opacity: 1; background: #141414; }
+
+.reader.mode-sent .line { opacity: 1; }
+.reader.mode-sent:hover .seg { opacity: .25; }
+.reader.mode-sent .seg.lit { opacity: 1; background: #141414; }
+
+.reader .seg { transition: opacity .12s ease, background-color .12s ease; border-radius: 3px; }
+
+
+/* The tabbed panel fills its column and never scrolls itself; whichever pane
+   is showing owns the scrolling, so the tab row always stays put. */
+
+.panel-tabs {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.panel-tabs > h2 { flex: 0 0 auto; }
+
+.panel-tabs > div {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* display:flex above outranks the UA [hidden] rule, same trap as .drop-veil */
+.panel-tabs > div[hidden] { display: none; }
+
+/* materials: toolbar pinned, reader takes the rest */
+.mat-bar { flex: 0 0 auto; flex-wrap: wrap; }
+.reader { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+
+/* draft: the editable area takes the rest and scrolls inside itself */
+#pane-draft > .transcript { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+/* discussion-kind assignments show the Week-3-style editor in place, full pane height */
+#pane-draft > #discussFrame { flex: 1 1 auto; min-height: 70vh; width: 100%; border: 0; background: #000; }
+
+/* interview and notes are stacks that scroll as a whole */
+#pane-interview, #pane-notes { overflow-y: auto; }
+#pane-notes > .add-source { flex: 0 0 auto; }
+
+
+/* ---- reply mode: single column worksheet, no tabs ---- */
+
+/* Reply mode is three columns: rubric wickets, the thread, the draft.
+   The week requirements box is hidden - every reply in the course is judged
+   against the same rubric, so showing it on each one is noise. */
+body.reply-mode #reqsWrap { display: none; }
+body.reply-mode .panel-tabs > h2 { display: none; }
+/* the rubric lives in the thread's Reply Rubric popup now; no wickets column */
+body.reply-mode .wickets { display: none; }
+body.reply-mode #splitter { display: none; }
+body.reply-mode .panels { grid-template-columns: 1fr; }
+
+/* discussion mode: the embedded editor replaces wickets and the other tabs */
+body.discuss-mode .wickets { display: none; }
+body.discuss-mode #splitter { display: none; }
+body.discuss-mode .panels { grid-template-columns: 1fr; }
+body.discuss-mode #tab-materials, body.discuss-mode #tab-interview, body.discuss-mode #tab-notes { display: none; }
+/* the embedded editor has its own header with its own buttons/word count -
+   drop the dashboard's duplicate chrome above it so those buttons sit at the
+   top of the page instead of a scroll away */
+body.discuss-mode .progress { display: none; }
+body.discuss-mode .panel-tabs > h2 { display: none; }
+
+/* discussion editor's own header controls (Autocorrect/Format/Launch/word
+   count/saved), relocated here from its now-hidden iframe header */
+#discControls { display: none; align-items: center; gap: 10px; }
+body.discuss-mode #discControls { display: flex; }
+/* the embedded editor mirrors its own "Saved ..." into #discSaved, so the
+   dashboard's own indicator would be a second one saying the same thing */
+body.discuss-mode #saved { display: none; }
+/* the save clock reads at a glance, so it gets the same cyan glow as the brand */
+#discSaved { font-size: 13px; font-weight: 600; color: var(--accent2); text-shadow: var(--glow); white-space: nowrap; }
+.btn-yellow {
+  --btn-rgb: 255, 209, 77;
+  color: #000;
+  font-weight: 700;
+  background: linear-gradient(180deg, rgba(255, 209, 77, .95), rgba(255, 209, 77, .75));
+  border: 1px solid rgba(255, 209, 77, .75);
+  border-radius: 0;
+  padding: 7px 17px;
+  font-size: 12px;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.btn-yellow:hover { filter: drop-shadow(0 0 9px rgba(255, 209, 77, .6)); }
+
+body.reply-mode .panel-tabs {
+  display: grid;
+  grid-template-columns: var(--thread-w, 1fr) 5px minmax(0, 1fr);
+  /* minmax(0, auto): the thread row takes what it needs up to the space
+     available, then stops and scrolls rather than growing past the window */
+  grid-template-rows: minmax(0, auto) minmax(0, 1fr);
+  overflow: hidden;
+  padding-right: 0;
+}
+
+body.reply-mode #pane-reply { grid-column: 1; grid-row: 1; min-height: 0;
+                              padding-right: 16px;
+                              display: flex; flex-direction: column; overflow: hidden; }
+/* the posts themselves are what scrolls; the heading and note stay put */
+body.reply-mode #mates { flex: 1 1 auto; min-height: 0; overflow-y: auto;
+                         overscroll-behavior: contain; }
+body.reply-mode #pane-reply-out { grid-column: 1; grid-row: 2; min-height: 0;
+                                  overflow-y: auto; padding-right: 16px; }
+body.reply-mode #reply-splitter { grid-column: 2; grid-row: 1 / span 2; display: block; }
+body.reply-mode #pane-draft {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-left: 16px;
+}
+body.reply-mode #pane-draft > .transcript { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+
+.draft-head { display: none; }
+body.reply-mode .draft-head { display: block; margin: 0 0 10px; }
+
+.rh { font-family: var(--display); font-size: 1.15rem; color: var(--text);
+      margin: 4px 0 6px; font-weight: 600; letter-spacing: .06em; color: var(--accent2);
+      text-transform: none; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+#importThread { margin-left: 12px; vertical-align: middle; }
+.rnote { color: var(--dim); font-size: 12px; margin: 0 0 12px; max-width: 74ch; }
+
+/* hover (or focus, for keyboard) reveals the reply rubric as a bulleted list */
+.rubric-tip { position: relative; display: inline-block; margin-left: 10px; }
+.rubric-link { font-family: var(--mono); font-size: 11px; letter-spacing: .06em;
+               text-transform: uppercase; color: var(--accent2); text-decoration: underline;
+               cursor: help; }
+.rubric-box { display: none; position: absolute; left: 0; top: calc(100% + 8px); z-index: 30;
+              width: max-content; max-width: 80vw; padding: 12px 16px; background: #0b0a16;
+              border: 1px solid var(--accent2); box-shadow: var(--glow);
+              font-family: var(--mono); font-size: 12px; line-height: 1.55; color: var(--text);
+              text-transform: none; letter-spacing: 0; white-space: nowrap; }
+.rubric-tip:hover .rubric-box, .rubric-link:focus + .rubric-box { display: block; }
+.rubric-box ul { margin: 0; padding-left: 18px; }
+.rubric-box li { margin-bottom: 6px; }
+.rubric-box li::marker { color: var(--accent2); }
+.rubric-box ul ul { margin-top: 6px; }
+
+.mate { border: 1px solid var(--line); border-left: 3px solid var(--accent);
+        background: #121418; border-radius: 0 6px 6px 0; padding: 11px 13px; margin-bottom: 11px; }
+.mate-top { display: flex; gap: 9px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+.mate-top input { flex: 1; min-width: 11rem; background: #0d0f12; color: var(--text);
+                  border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; font: inherit; }
+.mate-top input.mate-author { flex: 0 0 auto; min-width: 1in; field-sizing: content; }
+.mate-top input:focus { outline: 1px solid var(--accent); }
+.mate-text { min-height: 88px; background: #0d0f12;
+             border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px;
+             font-size: 15px; line-height: 1.6; white-space: pre-wrap; outline: none; }
+.mate-text:focus { outline: 1px solid var(--accent); }
+.mate-text:empty::before { content: attr(data-placeholder); color: var(--dim); font-style: italic; }
+
+#reply-out { margin-top: 26px; }
+#reply-out h3 { font-family: var(--display); font-size: 1.1rem; color: var(--text);
+                text-transform: none; letter-spacing: 0; font-weight: 600;
+                border-bottom: 1px solid var(--line); padding-bottom: 6px; margin: 26px 0 10px; }
+#reply-out table { border-collapse: collapse; width: 100%; font-size: 13px; margin: 8px 0; }
+#reply-out th, #reply-out td { text-align: left; padding: 7px 8px;
+                               border-bottom: 1px solid var(--line); vertical-align: top; }
+#reply-out th { color: var(--dim); font-weight: 600; }
+#reply-out tr.sub td { padding-left: 26px; color: var(--dim); }
+#reply-out .met { color: var(--ok); font-weight: 600; }
+#reply-out .unmet { color: #ff8a80; font-weight: 600; }
+#reply-out .why { display: block; color: var(--dim); font-size: 12px; margin-top: 3px;
+                  max-width: 74ch; }
+#reply-out details { border: 1px solid var(--line); border-left: 3px solid var(--accent);
+                     background: #171a1f; border-radius: 0 6px 6px 0; margin-bottom: 12px; }
+#reply-out summary { cursor: pointer; padding: 9px 12px; font-weight: 600; color: var(--accent); }
+#reply-out .dbody { padding: 0 14px 14px; }
+#reply-out .dbody h4 { color: var(--dim); font-size: 11px; letter-spacing: 1px;
+                       text-transform: uppercase; margin: 14px 0 5px; }
+
+
+#pane-reply { position: relative; }
+.mate-files { margin-top: 8px; display: flex; flex-direction: column; gap: 5px; }
+.mate-file {
+  display: flex; align-items: center; gap: 9px;
+  background: #0d0f12; border: 1px solid var(--line); border-radius: 6px;
+  padding: 6px 10px; font-size: 12px;
+}
+.mate-file a { color: var(--text); text-decoration: none; flex: 1; word-break: break-all; }
+.mate-file a:hover { color: var(--accent); }
+
+
+/* ---- draft header carries its own controls in reply mode ---- */
+
+body.reply-mode .draft-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 9px;
+}
+
+#draft-controls { display: flex; align-items: center; gap: 9px; margin-left: auto; }
+#draft-words { color: var(--dim); font-size: 11px; letter-spacing: .06em; white-space: nowrap; }
+#draft-controls .btn { padding: 5px 13px; font-size: 11px; }
+
+
+/* The word count lives beside "Your draft" in reply mode, so the strip above
+   the columns and the target-words control are just duplicates. */
+body.reply-mode .progress { display: none; }
+body.reply-mode .target-field { display: none; }
+body.reply-mode #copy-prompt { display: none; }
+body.reply-mode #evaluate { display: none; }
+
+/* A <select> sizes itself to its longest option, and the SSGS500 week labels
+   are long enough to push the controls onto a second row. Cap them. */
+#course-week-select { min-width: 190px; max-width: 235px; }
+#assignment-select  { min-width: 190px; max-width: 260px; }
+
+/* sitting on the current week reads in the same glowing blue as the brand */
+#course-week-select.is-current {
+  color: var(--accent2);
+  border-color: var(--accent2);
+  text-shadow: var(--glow);
+  box-shadow: 0 0 9px rgba(33, 212, 253, .35);
+}
+.pickers .week-select { min-width: 0; }
+
+/* kept in the DOM so its handler still binds, just not shown */
+#delete-assignment { display: none; }
+
+/* Weeks read by where they sit relative to today: done, now, still to come. */
+#course-week-select option.wk-past   { color: #6f6a88; }
+#course-week-select option.wk-now    { color: var(--accent2); }
+#course-week-select option.wk-future { color: #ffffff; }
+
+/* and the closed box takes the colour of whichever week is selected */
+#course-week-select.is-past   { color: #6f6a88; }
+#course-week-select.is-future { color: #ffffff; }
+
+/* the course prefix makes the selected text longer, so give it room */
+#course-week-select { max-width: 310px; }
+
+/* assignment names vary a lot - let it size to its content */
+#assignment-select { width: auto; min-width: 0; max-width: none; }
+
+/* Autofit, but never at the cost of the single row: the bar no longer wraps,
+   and the assignment select is allowed to shrink once space runs out. */
+.bar, .ident { flex-wrap: nowrap; }
+.ident { min-width: 0; }
+.controls { flex-wrap: nowrap; flex: 0 0 auto; }
+#assignment-select { flex: 0 1 auto; min-width: 0; }
+.pickers { min-width: 0; }
+
+/* -- synonyms, right-click a word in the draft ------------------------------ */
+#thes { display: none; position: fixed; z-index: 70; min-width: 190px; max-width: 320px;
+        max-height: 60vh; overflow: auto; background: #0b0a16;
+        border: 1px solid var(--accent2); border-radius: 8px; padding: 4px 0;
+        box-shadow: 0 8px 26px rgba(0,0,0,.8); font-size: 13px; }
+#thes.open { display: block; }
+#thes .th-h { padding: 3px 12px; font-size: 10px; letter-spacing: 1.5px;
+              text-transform: uppercase; color: var(--dim); }
+#thes .th-w { padding: 4px 12px; color: var(--text); cursor: pointer; white-space: nowrap; }
+#thes .th-w:hover { background: rgba(33,212,253,.18); color: #fff; }
+#thes .th-none { padding: 4px 12px; color: var(--dim); font-style: italic; }
+
+/* anything in parentheses in the reply draft - see paintParens in app.js */
+::highlight(paren) { background-color: rgba(255, 225, 77, .22); }

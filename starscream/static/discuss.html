@@ -1,0 +1,2671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta name="robots" content="noindex, nofollow">
+<script src="/starscream/shim.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STARSCREAM Discussion</title>
+<link rel="icon" type="image/svg+xml" href="/starscream/static/favicon.svg">
+<style>
+/* the wordmark face: this document has its own stylesheet, so it declares it too */
+@font-face{font-family:TransformersMovie;src:url(/starscream/static/fonts/TransformersMovie.ttf) format("truetype");font-display:swap}
+/* Lato ships beside this file (fonts/), so it works offline and never falls back */
+@font-face{font-family:Lato;font-style:normal;font-weight:400;src:url(fonts/Lato-Regular.woff2) format("woff2")}
+@font-face{font-family:Lato;font-style:normal;font-weight:700;src:url(fonts/Lato-Bold.woff2) format("woff2")}
+@font-face{font-family:Lato;font-style:italic;font-weight:400;src:url(fonts/Lato-Italic.woff2) format("woff2")}
+/* STARSCREAM look: black field, violet/cyan neon, mono type - same palette as the rest of the app */
+:root{--bg:#000;--card:#161427;--ink:#f1eefc;--mute:#9893b8;--line:#322c54;--ok:#3bf0a3;--bad:#ff5d8f;--warn:#ffc15e;--acc:#9b5cff;--acc2:#21d4fd;--ui:#a5dfff;--note:#0b0a16;--ideas-w:420px;--draft-w:830px;
+  --glow:0 0 9px rgba(33,212,253,.55);
+  --mono:"JetBrains Mono","Cascadia Code","SF Mono",Consolas,monospace;
+  --display:TransformersMovie,"JetBrains Mono","Cascadia Code",Consolas,monospace;
+  /* the draft's own format - each week/assignment can set this to match what it's graded on */
+  --draft-family:Lato,"Segoe UI",sans-serif;--draft-size:14.5pt;--draft-lh:1.47;--draft-indent:0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 var(--mono)}
+header{padding:9px 16px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--card);position:sticky;top:0;z-index:5}
+header h1{font-family:var(--display);font-size:19px;letter-spacing:4px;margin:0 12px 0 0;color:var(--acc2);text-shadow:var(--glow);font-weight:700}
+a.back{color:var(--mute);font-size:12px;text-decoration:none;border:1px solid var(--line);padding:6px 10px}
+a.back:hover{color:var(--acc2);border-color:var(--acc2)}
+/* embedded in the STARSCREAM dashboard: it already has week/assignment pickers and a way back */
+body.embedded a.back,body.embedded #pickWeek,body.embedded #pickAid{display:none}
+/* embedded: the real dashboard header now carries these controls instead -
+   collapse this page's own header bar so there's only one header. visibility
+   (not display) is used so the popups below, which live inside <header>, can
+   opt back into being visible+interactive even though their parent is hidden */
+body.embedded header{visibility:hidden;height:0;padding:0;border:0;overflow:visible}
+/* the popups anchor to their (now collapsed) header buttons via .instr-wrap -
+   when embedded, pin them near the top of the iframe viewport instead, which
+   sits directly under the real header */
+body.embedded .instr-pop{visibility:visible;position:fixed;top:8px;left:12px}
+select{font:12px var(--mono);color:var(--ink);background:var(--note);border:1px solid var(--line);padding:6px 8px;max-width:220px}
+select:focus{outline:1px solid var(--acc2)}
+button{--btn-rgb:33,212,253;font:500 12px/1 var(--mono);letter-spacing:.09em;text-transform:uppercase;padding:8px 16px;border-radius:0;border:1px solid rgba(var(--btn-rgb),.75);background:transparent;color:var(--ui);cursor:pointer;transition:filter .12s,background .12s}
+button:hover{background:linear-gradient(180deg,rgba(var(--btn-rgb),.28),rgba(var(--btn-rgb),.08));border-color:rgba(var(--btn-rgb),1);filter:drop-shadow(0 0 9px rgba(var(--btn-rgb),.6));color:#fff}
+button:active{transform:translateY(1px);filter:none}
+button.primary{--btn-rgb:155,92,255;color:#fff;background:linear-gradient(180deg,rgba(155,92,255,.30),rgba(155,92,255,.10))}
+.btn-yellow{--btn-rgb:255,209,77;color:#000;font-weight:700;background:linear-gradient(180deg,rgba(255,209,77,.95),rgba(255,209,77,.75))}
+#postOverlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:60;align-items:center;justify-content:center;padding:20px}
+#postOverlay.open{display:flex}
+#postModal{background:#0b0a16;border:1px solid var(--acc2);box-shadow:var(--glow);width:min(820px,94vw);max-height:88vh;display:flex;flex-direction:column;padding:14px 16px}
+#postBody{overflow:auto;white-space:pre-wrap;font-family:var(--draft-family);font-size:var(--draft-size);line-height:var(--draft-lh);color:var(--ink);padding:10px 4px;border-top:1px solid var(--line);margin-top:4px}
+#postBody p{margin:0;text-indent:var(--draft-indent)}
+/* the page break is invisible until it reaches Word, so mark it in the preview */
+/* the Word break character is invisible in the preview; the dashed rule on
+   the heading is what shows there */
+#postBody br[style*="mso-special-character"]{display:none}
+#postBody p.brk{margin-top:22px;padding-top:16px;border-top:1px dashed var(--acc2);position:relative}
+#postBody p.brk::before{content:"page break";position:absolute;top:-7px;left:0;padding:0 6px;background:var(--card);font:10px var(--mono);letter-spacing:1.5px;text-transform:uppercase;color:var(--mute);text-indent:0}
+#incRefsWrap,#incCoverWrap{display:flex;align-items:center;gap:6px;font-family:var(--mono);
+  font-size:12px;color:var(--mute);cursor:pointer;user-select:none;margin-right:4px}
+#incRefsWrap:hover,#incCoverWrap:hover{color:var(--ink)}
+#citeSel{font:12px var(--mono);margin-right:10px}
+#incRefs,#incCover{accent-color:var(--acc);width:15px;height:15px;cursor:pointer}
+.post-subject{color:var(--acc2);text-decoration:underline;cursor:pointer;font-weight:600}
+/* the launcher's head: subject on one line, then the buttons, then the options */
+#postModal .instr-head:has(#postSubject){flex-direction:column;align-items:stretch;gap:8px}
+.post-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.post-row:first-child{flex-wrap:nowrap;min-width:0}
+#postSubject{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+button.icon{padding:4px 9px}
+/* the PDF link sits among the icon buttons, so it has to look like one */
+a.icon{--btn-rgb:33,212,253;display:inline-grid;place-items:center;padding:4px 9px;text-decoration:none;
+  border:1px solid rgba(var(--btn-rgb),.75);color:var(--ui);font:500 12px/1 var(--mono)}
+a.icon:hover{background:linear-gradient(180deg,rgba(var(--btn-rgb),.28),rgba(var(--btn-rgb),.08));color:#fff}
+#status{font-size:13px;color:var(--mute)}
+#status.ok{color:var(--ok)} #status.bad{color:var(--bad)}
+#lastSaved{font-size:12px;font-weight:600;color:var(--ok);white-space:nowrap}
+#status{margin-left:auto;text-align:right}
+.instr-wrap{position:relative}
+.instr-wrap::after{content:"";position:absolute;left:0;top:100%;width:100%;height:10px}
+#instrBtn.has{--btn-rgb:59,240,163;color:var(--ok)}
+#acBtn.on,#instrBtn.on,#fmtBtn.on{background:linear-gradient(180deg,rgba(var(--btn-rgb),.28),rgba(var(--btn-rgb),.08));color:#fff}
+.instr-pop{display:none;position:absolute;left:0;top:calc(100% + 8px);z-index:30;width:min(760px,80vw);
+  max-height:80vh;overflow:auto;padding:14px 16px;background:#0b0a16;border:1px solid var(--acc2);
+  box-shadow:var(--glow);text-transform:none;letter-spacing:0;white-space:normal}
+.instr-wrap:hover .instr-pop,.instr-wrap.open .instr-pop{display:block}
+#instrView{font:15px/1.6 Georgia,serif;color:var(--ink)}
+.instr-wrap:not(.open) .instr-pop.empty{width:auto;white-space:nowrap}
+.instr-wrap:not(.open) .instr-pop.empty #instrView{font:13px/1.5 var(--mono);color:var(--mute)}
+.instr-editor{display:none}
+.instr-wrap.open .instr-editor{display:block}
+.instr-wrap.open #instrView{display:none}
+.ac-wrap:hover .ac-pop{display:none}
+.ac-wrap.open .ac-pop{display:block}
+.ac-pop{font:13px/1.5 var(--mono);color:var(--ink)}
+.ac-pop #acCount{margin-left:auto}
+.ac-add,.ac-bar{display:flex;align-items:center;gap:8px;margin:0 0 10px}
+.ac-add input,.ac-bar input{font:13px var(--mono);padding:6px 8px;width:auto;flex:1;min-width:0}
+.ac-arrow{color:var(--acc2)}
+.ac-list{border-top:1px solid var(--line)}
+.ac-row{display:grid;grid-template-columns:minmax(0,1fr) 16px minmax(0,1fr) 46px 28px;gap:8px;
+  align-items:center;padding:4px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.ac-w{color:#ff9db7}.ac-r{color:var(--ok)}
+.ac-dupe-row{margin:-4px 0 10px}
+#acDupe{display:none;font-size:12px;color:#ffc15e}
+#acDupe.on{display:block}
+.ac-tag{font-size:11px;color:var(--mute);text-align:right}.ac-tag.mine{color:var(--acc2)}
+.ac-del{padding:2px 7px}
+.instr-head{display:flex;align-items:center;gap:12px;margin-bottom:8px}
+.instr-head label{margin:0}
+.instr-head #instrList{margin-left:auto}
+.instr-head #instrClose{margin-left:0}
+.instr-edit{min-height:140px;padding:10px 12px;border:1px solid var(--line);background:var(--note);
+  font:15px/1.6 Georgia,serif;color:var(--ink);outline:none}
+.instr-edit:focus{outline:1px solid var(--acc2);box-shadow:var(--glow)}
+.instr-edit:empty::before{content:attr(data-placeholder);color:var(--mute);font-style:italic}
+.instr-edit p,.instr-pop p{margin:0 0 8px}
+.instr-edit ul,.instr-edit ol,.instr-pop ul,.instr-pop ol{margin:4px 0 10px;padding-left:24px}
+.instr-edit li,.instr-pop li{margin-bottom:4px}
+.instr-edit li::marker,.instr-pop li::marker{color:var(--acc2)}
+.instr-edit h1,.instr-edit h2,.instr-edit h3,.instr-edit h4,
+.instr-pop h1,.instr-pop h2,.instr-pop h3,.instr-pop h4{font-size:16px;margin:10px 0 6px;color:var(--ink);
+  text-transform:none;letter-spacing:0}
+#totals,#pagesNow{font-size:12px;font-weight:600;color:var(--acc2);white-space:nowrap;padding-left:10px;border-left:1px solid var(--line)}
+#pagesNow{cursor:pointer}
+main{display:grid;grid-template-columns:calc(var(--ideas-w) + 20px + var(--draft-w)) 320px;justify-content:start;gap:16px;padding:16px 20px}
+.refs p{overflow-wrap:anywhere}
+@media (max-width:1000px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:0;padding:14px 16px;margin-bottom:16px}
+label.h{display:block;font-weight:600;font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:var(--mute);margin-bottom:8px}
+/* the subject is one short line - label and box side by side, not stacked */
+.subject-row{display:flex;align-items:center;gap:10px;padding:8px 12px;margin-bottom:10px}
+.subject-row label.h{display:inline;margin:0;white-space:nowrap}
+.subject-row input{flex:1;min-width:0;margin:0}
+input[type=text],textarea{width:100%;font:16px/1.65 Georgia,serif;padding:10px 12px;border:1px solid var(--line);border-radius:0;background:var(--note);color:var(--ink)}
+input[type=text]:focus,textarea:focus{outline:1px solid var(--acc2);box-shadow:var(--glow)}
+textarea{resize:vertical}
+.colheads{display:grid;grid-template-columns:var(--ideas-w) 10px var(--draft-w) 10px;font-size:12px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:1.5px;padding:0 2px 6px}
+.para{background:var(--card);border:1px solid var(--line);border-radius:0;margin-bottom:14px;overflow:hidden}
+/* papers: sections nest by heading level - a level 2 sits in under its level 1,
+   and the paragraphs after a heading sit with it. The stripe and the title
+   take the colour of the level. */
+.para{--lvc:var(--line);margin-left:calc(var(--nest,0)*24px);border-left:3px solid var(--lvc)}
+.para[data-sec="1"]{--lvc:var(--acc)}.para[data-sec="2"]{--lvc:var(--acc2)}.para[data-sec="3"]{--lvc:var(--ok)}
+.para[data-sec="4"]{--lvc:var(--warn)}.para[data-sec="5"]{--lvc:var(--bad)}
+.para[data-lv]:not([data-lv="0"]) .ptop .lbl{color:var(--lvc)}
+.ptop{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line)}
+.ptop .num{font-weight:700;font-size:13px;min-width:28px;color:var(--acc2);text-shadow:var(--glow)}
+.ptop input{font:600 13px var(--mono);padding:4px 8px;width:auto;flex:0 1 auto;field-sizing:content;min-width:14ch;max-width:60%}
+.ptop .sp{flex:1}
+/* sits with the paragraph's own controls, quiet until it has something to say */
+.ptop .pwords{font:11px var(--mono);color:var(--mute);white-space:nowrap;padding:0 2px}
+.ptop .fold{padding:5px 12px;font-size:15px;line-height:1;border-color:var(--line);color:var(--acc2);letter-spacing:0}
+.para.collapsed .row{display:none}
+.para.collapsed .ptop{border-bottom:0}
+.row{display:grid;grid-template-columns:var(--ideas-w) 10px var(--draft-w) 10px}
+.row textarea{border:0;min-height:120px;resize:none;overflow:hidden}
+/* Draft boxes default to matching the discussion board (Lato 14.5pt), but each
+   week/assignment can override this (e.g. Times New Roman 12pt, double-spaced
+   for a formal paper) via the Format control in the header. */
+.row .draft{font-family:var(--draft-family);font-size:var(--draft-size);line-height:var(--draft-lh);text-indent:var(--draft-indent);padding:10px 12px}
+/* a run of x's is a placeholder to come back to */
+.dwrap{position:relative;background:var(--note);display:flex;flex-direction:column}
+/* the overlay must indent exactly like the textarea or the highlight bands drift.
+   Chrome ignores "each-line" inside a textarea, so neither layer uses it. */
+.dback{position:absolute;inset:0;font-family:var(--draft-family);font-size:var(--draft-size);line-height:var(--draft-lh);text-indent:var(--draft-indent);padding:10px 12px;color:transparent;white-space:pre-wrap;overflow-wrap:break-word;overflow:hidden;pointer-events:none}
+.dwrap .draft{position:relative;display:block;width:100%;flex:1 1 auto;field-sizing:content;background:transparent;color:var(--ink);caret-color:var(--ink)}
+.dwrap .draft::placeholder{color:var(--mute)}
+.dwrap .draft::selection{background:rgba(33,212,253,.35)}
+.dback .ph{background:rgba(255,225,77,.45);border-radius:2px}
+/* anything in parentheses - citations, mostly */
+.dback .pa{background:rgba(255,225,77,.22);border-radius:2px}
+/* a source title. Tint only - italics here would change the metrics and
+   drift the overlay off the textarea it sits behind. */
+.dback .ti{background:rgba(155,92,255,.34);border-radius:2px}
+.row .notes{background:#0e0c1c;font:14px/1.55 var(--mono);color:var(--ink);padding:6px 12px;min-height:120px;overflow:hidden;outline:none;position:relative;white-space:pre-wrap;overflow-wrap:anywhere}
+.row .notes:focus{outline:1px solid var(--acc2);box-shadow:var(--glow)}
+.notes > div{position:relative;padding:5px 0 5px 16px;border-bottom:1px solid var(--line)}
+.notes > div:last-child{border-bottom:0}
+.notes > div::before{content:"\2022";position:absolute;left:2px;top:5px;color:var(--acc2)}
+.notes > div[data-lvl="1"]{padding-left:34px}
+.notes > div[data-lvl="1"]::before{content:"◦";left:20px}
+.notes > div[data-lvl="2"]{padding-left:52px}
+.notes > div[data-lvl="2"]::before{content:"▪";left:38px}
+.notes > div[data-lvl="3"]{padding-left:70px}
+.notes > div[data-lvl="3"]::before{content:"–";left:56px}
+.notes.empty::after{content:attr(data-placeholder);position:absolute;left:28px;top:11px;color:var(--mute);pointer-events:none}
+.gutter{background:var(--line);cursor:col-resize;position:relative}
+.gutter:hover,.gutter.drag{background:var(--acc2);box-shadow:var(--glow)}
+.gutter::after{content:"⋮";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:var(--mute);font-size:14px}
+@media (max-width:700px){.row,.colheads{grid-template-columns:1fr}.gutter{display:none}}
+/* hidden: the Claude app does these checks now */
+#autoCard,#manualCard{display:none}
+/* the heading-level picker sits tight before the title box */
+.ptop select.hlevel{flex:none;width:auto;padding:2px 4px;font-size:12px;cursor:pointer}
+#addBtn{width:100%;padding:12px;border-style:dashed;font-size:13px}
+#pasteOutline{width:100%;margin-top:6px;padding:8px;font-size:13px}
+h2{font-size:12px;margin:0 0 12px;text-transform:uppercase;letter-spacing:1.5px;color:var(--mute)}
+ul.w{list-style:none;margin:0;padding:0}
+ul.w li{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px}
+ul.w li:last-child{border-bottom:0}
+ul.w li.sub{padding:5px 0 5px 22px;border-bottom:0;font-size:12px;position:relative}
+ul.w li.sub::before{content:"";position:absolute;left:8px;top:0;bottom:0;border-left:1px solid var(--line)}
+ul.w li.sub .dot{flex-basis:14px;height:14px;font-size:10px}
+.dot.open{background:transparent;border:1px solid var(--mute);box-shadow:none}
+ul.w li.sub + li:not(.sub){border-top:1px solid var(--line)}
+.dot{flex:0 0 18px;height:18px;border-radius:0;margin-top:2px;display:grid;place-items:center;color:#041a12;font-size:12px;font-weight:700}
+.pass{background:var(--ok);box-shadow:0 0 8px rgba(59,240,163,.5)} .fail{background:var(--bad);color:#fff} .part{background:var(--warn)}
+.detail{color:var(--mute);font-size:12px;display:block}
+ul.w input[type=checkbox]{flex:0 0 18px;margin-top:3px;width:18px;height:18px;accent-color:var(--acc)}
+/* Your checks: fully editable, add/remove/edit text */
+#manual li{align-items:flex-start}
+#manual li .chk-text{flex:1;min-width:0;font:13px/1.45 var(--mono);padding:4px 8px;background:transparent;
+  border:1px solid transparent;resize:none;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;field-sizing:content}
+#manual li .chk-text:hover,#manual li .chk-text:focus{border-color:var(--line);background:var(--note)}
+#manual .chk-del{padding:2px 7px}
+#addCheckBtn{width:100%;padding:8px;border-style:dashed;font-size:11px;margin-top:4px}
+/* sticky pins the column at this offset even at scroll 0, so it has to match
+   the header above it: ~52px of header + 16px padding here, nothing but the
+   padding when embedded, where the dashboard supplies the header instead. */
+aside{position:sticky;top:68px;align-self:start}
+body.embedded aside{top:16px}
+h2.foldh{cursor:pointer;display:flex;align-items:center;gap:7px;user-select:none}
+h2.foldh::before{content:"▼";font-size:9px;color:var(--acc2);font-family:var(--mono)}
+.fold.shut h2.foldh{margin-bottom:0}
+.fold.shut h2.foldh::before{content:"►"}
+.fold.shut .foldb{display:none}
+.refs{font:16px/2 "Times New Roman",Georgia,serif}
+.refs p{margin:0;padding-left:.5in;text-indent:-.5in}
+.src{margin-bottom:16px}.src:last-child{margin-bottom:0}
+.src .refs p{margin-bottom:6px}
+.srclink{color:inherit;text-decoration:none;border-bottom:1px dotted var(--acc2)}
+.srclink:hover{color:var(--acc2)}
+/* a covered bullet turns green rather than fading - the note stays readable,
+   which matters while the draft is still being written against it */
+.notes > div.used-note::before{color:var(--ok)}
+.notes > div.part-note::before{color:var(--warn)}
+/* source notes carry no bullet, so they show the same state down the edge. An
+   inset shadow rather than a border, which would change the padding and shunt
+   the text left of its neighbours. */
+.srcnote > div.used-note{box-shadow:inset 2px 0 0 var(--ok)}
+.srcnote > div.part-note{box-shadow:inset 2px 0 0 var(--warn)}
+.src.unused .srcnote{background:linear-gradient(rgba(124,196,255,.10),rgba(124,196,255,.10)),var(--note);box-shadow:inset 3px 0 0 #7cc4ff}
+.src.unused .refs p::after{content:"not cited yet";margin-left:10px;padding:1px 7px;font:11px var(--mono);color:#7cc4ff;border:1px solid rgba(124,196,255,.5);vertical-align:middle}
+.srclink::after{content:" ↗";color:var(--acc2)}
+.srcnote{position:relative;min-height:90px;padding:6px 12px;background:var(--note);border:1px solid var(--line);
+  font:14px/1.55 var(--mono);color:var(--ink);outline:none;white-space:pre-wrap;overflow-wrap:anywhere}
+.srcnote:focus{outline:1px solid var(--acc2);box-shadow:var(--glow)}
+.srcnote .q,.notes .q{font-style:italic;color:#ffe14d}
+.refs .empty{color:var(--mute);font:13px var(--mono);text-indent:0;padding:0}
+.oddwrap{display:inline-flex;align-items:center;gap:3px;margin-right:10px}
+.oddcite{color:var(--warn);text-decoration:underline;cursor:pointer}
+.oddskip{padding:0 5px;font-size:11px;line-height:1.4;color:var(--mute);border-color:var(--line);letter-spacing:0}
+.oddskip:hover{color:#fff}
+.oddcite:hover{color:#fff}
+/* editable source fields, above each source's notes box */
+.src-edit{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
+.src-edit input[type=text]{font:13px var(--mono);padding:6px 8px}
+.src-edit textarea{font:13px var(--mono);padding:6px 8px;min-height:44px;grid-column:1 / -1}
+.src-edit select{flex:1 1 100%}
+.src-edit-row{display:flex;gap:8px;align-items:center;margin-bottom:4px}
+.src-sum{flex:1;min-width:0;display:flex;align-items:center;gap:10px;font-size:12px;color:var(--ink);overflow:hidden}
+.src-who{flex:0 0 auto;font-weight:600;color:var(--acc2)}
+.src-sum .src-open{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.src-html{flex:1 1 auto;min-width:0;padding:3px 6px;border:1px solid transparent;background:none;color:var(--ink);font:13px/1.5 var(--mono);outline:none}
+.src.shut .src-html{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.src-html:hover{border-color:var(--line)}
+.src-html:focus{border-color:var(--acc2);background:var(--note);white-space:normal;box-shadow:var(--glow)}
+.src-html:empty::before{content:attr(data-placeholder);color:var(--mute);font-style:italic}
+.src-html i,.src-sum i{font-style:italic}
+.src-unsure{flex:0 0 auto;margin-left:8px;padding:1px 7px;font-size:10px;color:var(--warn);border:1px solid var(--warn);background:none;cursor:pointer;letter-spacing:0;text-transform:none}
+.src-unsure:hover{background:rgba(255,193,94,.18);color:#fff}
+.src-open{margin-left:10px;font-size:11px;white-space:nowrap}
+.src.shut{margin-bottom:4px}
+.src.shut .src-edit,.src.shut .srcnote{display:none}
+.src-fold{padding:5px 12px;font-size:15px;line-height:1;border-color:var(--line);color:var(--acc2);letter-spacing:0}
+/* .unused is set on a source with no citation in the draft, so the inverse
+   marks one that is actually being used */
+.src:not(.unused) .src-fold{color:var(--ok);border-color:rgba(59,240,163,.55)}
+.src-filerow{flex:1 1 100%;display:flex;align-items:center;gap:10px;min-width:0}
+/* the citation in the header already opens the PDF, so this is just a label */
+.src-fileline{flex:1 1 auto}
+.src-change{padding:3px 9px;font-size:10px}
+.src-key{flex:0 1 auto;display:flex;align-items:center;gap:8px;min-width:0}
+.src-keytxt{flex:1;min-width:0;font-size:11px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.src-editkey{padding:3px 9px;font-size:10px}
+.src-key .src-author{flex:1;min-width:0}
+.src-key .src-year{flex:0 0 80px}
+.src-edit-row .icon{padding:3px 8px}
+/* right-click thesaurus, from the offline wordlist that ships with the app */
+#thes{display:none;position:fixed;z-index:70;min-width:190px;max-width:320px;max-height:60vh;overflow:auto;
+  background:#0b0a16;border:1px solid var(--acc2);box-shadow:var(--glow);padding:6px 0;font:13px/1.5 var(--mono)}
+#thes.open{display:block}
+#thes .th-h{padding:3px 12px;font-size:10px;letter-spacing:1.5px;text-transform:uppercase;color:var(--mute)}
+#thes .th-w{padding:4px 12px;color:var(--ink);cursor:pointer;white-space:nowrap}
+#thes .th-w:hover{background:rgba(33,212,253,.18);color:#fff}
+#thes .th-none{padding:4px 12px;color:var(--mute);font-style:italic}
+/* drop a PDF anywhere on the sources card to add it as a new source */
+#rpPop{width:620px}
+#rpHits{max-height:46vh;overflow:auto;margin-top:4px}
+#rpHits .rp-hit{padding:7px 0;border-top:1px solid var(--line);font:13px/1.5 var(--mono);color:var(--mute)}
+#rpHits .rp-where{display:inline-block;min-width:112px;margin-right:10px;color:var(--acc2);font-size:11px;
+  letter-spacing:1px;text-transform:uppercase;vertical-align:top}
+#rpHits .rp-ctx{display:inline}
+#rpHits mark{background:rgba(59,240,163,.22);color:var(--ink);padding:0 3px}
+#rpHits del{color:var(--mute);text-decoration-color:var(--bad)}
+#srcVeil[hidden]{display:none}   /* an id selector otherwise beats the hidden attribute */
+#srcVeil{position:absolute;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;
+  background:rgba(11,10,22,.92);border:2px dashed var(--acc2);color:var(--acc2);
+  font:600 13px var(--mono);letter-spacing:.09em;text-transform:uppercase;pointer-events:none}
+</style>
+</head>
+<body>
+<header>
+  <a class="back" href="/">&larr; STARSCREAM</a>
+  <h1>Discussion</h1>
+  <select id="pickWeek" aria-label="Week"></select>
+  <select id="pickAid" aria-label="Assignment"></select>
+  <span class="instr-wrap" id="instrWrap">
+    <button id="instrBtn" aria-expanded="false">Instructions</button>
+    <div class="instr-pop" id="instrPop">
+      <div id="instrView"></div>
+      <div class="instr-editor">
+        <div class="instr-head">
+          <label class="h" for="instrText">Assignment instructions</label>
+          <button id="instrList" title="Bullet list (or type - then a space)">&bull; List</button>
+          <button id="instrClose">Close</button>
+        </div>
+        <div id="instrText" class="instr-edit" contenteditable="true" spellcheck="true"
+             data-placeholder="Paste the raw assignment instructions here."></div>
+      </div>
+    </div>
+  </span>
+  <span class="instr-wrap ac-wrap" id="acWrap">
+    <button id="acBtn" aria-expanded="false">Autocorrect</button>
+    <div class="instr-pop ac-pop" id="acPop">
+      <div class="instr-head">
+        <label class="h" for="acWrong">Autocorrect</label>
+        <span id="acCount" class="detail"></span>
+        <button id="acClose">Close</button>
+      </div>
+      <div class="ac-add">
+        <input type="text" id="acWrong" placeholder="Replace" autocomplete="off" spellcheck="false">
+        <span class="ac-arrow">&rarr;</span>
+        <input type="text" id="acRight" placeholder="With" autocomplete="off" spellcheck="false">
+        <button id="acAdd" class="primary">Add</button>
+      </div>
+      <div class="ac-dupe-row">
+        <span id="acDupe" class="detail"></span>
+      </div>
+      <div class="ac-bar">
+        <input type="text" id="acFind" placeholder="Search the list" autocomplete="off" spellcheck="false">
+        <span id="acLink" class="detail"></span>
+      </div>
+      <div id="acList" class="ac-list"></div>
+    </div>
+  </span>
+  <span class="instr-wrap" id="fmtWrap">
+    <button id="fmtBtn" aria-expanded="false">Format</button>
+    <div class="instr-pop" id="fmtPop">
+      <div class="instr-head">
+        <label class="h">Draft format</label>
+        <button id="fmtClose">Close</button>
+      </div>
+      <div class="ac-add" style="flex-wrap:wrap">
+        <select id="fmtFamily" style="flex:2 1 200px">
+          <option value="Lato">Lato</option>
+          <option value="Times New Roman">Times New Roman</option>
+        </select>
+        <input type="text" id="fmtSize" placeholder="Size (pt)" style="flex:1 1 90px">
+        <input type="text" id="fmtLh" placeholder="Line spacing" style="flex:1 1 100px">
+        <input type="text" id="fmtIndent" placeholder="First-line indent (e.g. 0.5in)" style="flex:1 1 150px">
+      </div>
+      <p class="detail">Applies to the draft boxes and the Launch preview for this assignment only.</p>
+    </div>
+  </span>
+  <span class="instr-wrap" id="rpWrap">
+    <button id="rpBtn" aria-expanded="false">Replace</button>
+    <div class="instr-pop" id="rpPop">
+      <div class="instr-head">
+        <label class="h" for="rpFind">Replace in every draft paragraph</label>
+        <button id="rpClose">Close</button>
+      </div>
+      <div class="ac-add">
+        <input type="text" id="rpFind" placeholder="Find" autocomplete="off" spellcheck="false">
+        <span class="ac-arrow">&rarr;</span>
+        <input type="text" id="rpWith" placeholder="Replace with" autocomplete="off" spellcheck="false">
+        <button id="rpGo" class="primary">Replace all</button>
+      </div>
+      <p class="detail" id="rpMsg">Case is ignored when finding; the replacement goes in exactly as typed.</p>
+      <div id="rpHits"></div>
+    </div>
+  </span>
+  <span class="instr-wrap" id="itWrap">
+    <button id="itBtn" aria-expanded="false" title="Names this course always sets in italics">Italics</button>
+    <div class="instr-pop" id="itPop">
+      <div class="instr-head">
+        <label class="h" for="italicTerms">Always italic (whole course)</label>
+        <button id="itClose">Close</button>
+      </div>
+      <textarea id="italicTerms" rows="6" placeholder="One name per line, e.g. Admiral Makarov"></textarea>
+      <p class="detail" id="itMsg">One per line. Saved when you click out; italic in Copy, Launch and the Word doc.</p>
+    </div>
+  </span>
+  <span id="lastSaved"></span>
+  <span id="totals"></span>
+  <span id="pagesNow" title="Last page count, as Word lays the paper out. Recounts after each paste into a draft; click to recount"></span>
+  <span id="status">Loading…</span>
+  <button class="btn-yellow" id="copyPostBtn">Launch</button>
+</header>
+<div id="postOverlay">
+  <div id="postModal">
+    <div class="instr-head">
+      <div class="post-row"><span id="postSubject" class="post-subject" tabindex="0" title="Click to copy the subject line"></span></div>
+      <div class="post-row">
+        <button id="postCopyBtn" class="primary" title="The post and its references, with no cover sheet - paste into the template's body section">Copy post</button>
+        <button id="postDocBtn" title="Save as a Word document in this week's folder - cover page, Times New Roman 12, page numbers from the page after the cover">Save Word doc</button>
+        <button id="postShotBtn" title="A picture of the whole text, italics and all - for pasting into the Claude app, which drops formatting">Copy as image</button>
+        <button id="postCopyCoverBtn" title="The cover sheet on its own - paste over the template's cover page">Copy cover sheet</button>
+        <span class="sp" style="flex:1"></span>
+        <button id="postClose">Close</button>
+      </div>
+      <div class="post-row">
+        <select id="citeSel" title="Citation style for this assignment - remembered with it">
+          <option value="">course style</option>
+          <option value="APA 7th edition">APA 7</option>
+          <option value="Chicago author-date">Chicago</option>
+        </select>
+        <label id="incCoverWrap" title="Start with the cover page, then a page break - ready to paste into a blank Word document">
+          <input type="checkbox" id="incCover"> cover page
+        </label>
+        <label id="incRefsWrap" title="Append the reference list, alphabetised with a hanging indent">
+          <input type="checkbox" id="incRefs" checked> references
+        </label>
+      </div>
+    </div>
+    <div id="postBody"></div>
+  </div>
+</div>
+<div id="thes" role="menu" aria-label="Synonyms"></div>
+<main>
+  <section>
+    <div class="card subject-row">
+      <label class="h" for="subject">Subject line:</label>
+      <input type="text" id="subject" placeholder="Event name, date">
+    </div>
+    <div class="colheads"><span>Ideas and bullets</span><span></span><span>Draft</span></div>
+    <div id="paras"></div>
+    <button id="addBtn">+ Add new paragraph</button>
+    <button id="pasteOutline" title="Copy an outline from the Claude app (its Copy button), then click: one paragraph per heading, its bullets as notes">Paste outline from Claude</button>
+    <div class="card" style="margin-top:16px">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+        <label class="h" style="margin:0">References (auto, from your citations)</label>
+        <span class="sp" style="flex:1"></span>
+        <button id="copyRefs">Copy references</button>
+      </div>
+      <div id="refs" class="refs"></div>
+      <div class="detail" id="unknownCites"></div>
+    </div>
+    <div class="card" id="srcCard" style="position:relative">
+      <label class="h">Sources and source notes</label>
+      <div id="srcNotes"></div>
+      <button id="addSrcBtn">+ Add source</button>
+      <button id="scanBtn" title="Read this week's folder and write a reference for each PDF">Scan week folder</button>
+      <a href="#" id="openSrcDir" class="detail" title="Open this week's Sources folder in Explorer">open folder</a>
+      <span id="scanMsg" class="detail" style="display:inline-block;margin-left:10px"></span>
+      <div id="srcVeil" hidden><span>Drop PDFs to add them as sources</span></div>
+    </div>
+  </section>
+  <aside>
+    <div class="card fold" id="autoCard"><h2 class="foldh">Auto checks</h2><div class="foldb"><ul class="w" id="auto"></ul></div></div>
+    <div class="card fold" id="manualCard"><h2 class="foldh">Your checks</h2><div class="foldb"><ul class="w" id="manual"></ul>
+      <button id="addCheckBtn">+ Add check</button>
+    </div></div>
+  </aside>
+</main>
+<script src="/starscream/static/refsort.js"></script>
+<script src="/starscream/static/refconvert.js"></script>
+<script src="/starscream/static/paraimport.js"></script>
+<script src="/starscream/static/refitalic.js"></script>
+<script src="/starscream/static/vendor/html2canvas.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;");
+const toText=h=>{const d=document.createElement("div");d.innerHTML=h;return d.textContent};
+const escRe=s=>(s||"").replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+const uid=()=>Math.random().toString(36).slice(2,9);
+
+// -- which week/assignment this page is open on ------------------------------
+const qs=new URLSearchParams(location.search);
+let week=parseInt(qs.get("week"),10)||null,aid=qs.get("aid")||null;
+const COURSE=qs.get("course")||"";
+function withCourse(url){return COURSE?url+(url.indexOf("?")>=0?"&":"?")+"course="+encodeURIComponent(COURSE):url;}
+let materials=[],folderPdfs=[];
+// embedded in the STARSCREAM dashboard: it already has its own week/assignment
+// pickers and a way back, so this page's copies of those would just be noise
+if(window.self!==window.top)document.body.classList.add("embedded");
+
+const DEFAULT_PARAS=()=>[
+  {label:"Introduction",notes:"",draft:""},
+  {label:"Body 1",notes:"",draft:""},
+  {label:"Body 2",notes:"",draft:""},
+  {label:"Conclusion",notes:"",draft:""}
+];
+const DEFAULT_FONT={family:"Lato",size:"14.5pt",lh:"1.47",indent:""};
+let state={subject:"",paragraphs:DEFAULT_PARAS(),refs:[],checks:[],reqChecks:[],dismissedReqs:[],ideasW:420,draftW:830,
+  instructions:"",instructionsHtml:"",font:Object.assign({},DEFAULT_FONT)};
+let saveTimer=null,renderTimer=null;
+
+function words(t){return (t.match(/\b[\w'’-]+\b/g)||[]).length}
+function bodyText(){return state.paragraphs.map(p=>p.draft.trim()).filter(Boolean).join("\n\n")}
+
+// -- sources (refs): author + year drive citation detection, refHtml is the
+// Chicago-style reference itself (typed with <i>…</i> where you want italics) --
+// A citation is the author's surname and the year inside one set of brackets.
+// Chicago names every author of a three-author work - "(Burian, Rogerson, and
+// Maffei 2010, 49-50)" puts 23 characters between the two, so the gap has to
+// allow for several surnames. It still cannot cross a bracket, which is what
+// keeps it from matching across two separate citations.
+// a typed straight apostrophe and a curly one in the reference must both match
+const authorRe=a=>escRe(a).replace(/['‘’]/g,"['‘’]");
+function refRegex(r){return new RegExp(authorRe(r.author)+"[^()]{0,60}"+escRe(r.year),"i")}
+// Chicago alphabetises the reference list by whatever the entry opens with, so
+// the ODNI directives file under "Office of the Director...", not under "ODNI".
+// Sorting on the entry text also puts one author's works in year order, since
+// the year follows the name. Leading quotes/articles are ignored.
+function refSortKey(r){
+  return toText(r.refHtml||"").replace(/^[\s"'“‘]+/,"")
+    .replace(/^(a|an|the)\s+/i,"").toLowerCase();
+}
+// Chicago lets the author be named in the sentence, leaving only the year in
+// the brackets - "as Dubicki shows (2015, 684)". Those are proper citations, so
+// a year-only bracket is matched to whichever source is named just before it.
+const NARRATIVE_REACH=160;
+// \b only knows ASCII letters, so "Dalsjö" never matched; letter-aware edges
+// instead, and accents folded so "Dalsjo" counts too
+const unaccent=s=>s.normalize("NFD").replace(/[̀-ͯ]/g,"");
+function namedBefore(r,text){
+  return new RegExp("(?<![\\p{L}\\p{N}])"+authorRe(unaccent(r.author))+"(?![\\p{L}\\p{N}])","iu").test(unaccent(text));
+}
+function narrativeHit(r,b){
+  const re=new RegExp("\\("+escRe(r.year)+"(?![0-9A-Za-z])[^()]*\\)","g");
+  let m;
+  while((m=re.exec(b))!==null){
+    if(namedBefore(r,b.slice(Math.max(0,m.index-NARRATIVE_REACH),m.index)))return true;
+  }
+  return false;
+}
+function isCited(r,b){return refRegex(r).test(b)||narrativeHit(r,b)}
+function citedRefs(){
+  const b=bodyText();
+  const cited=state.refs.filter(r=>r.author&&r.year&&isCited(r,b));
+  // APA has its own author-by-author order (static/refsort.js); copies carry
+  // any 2016a/2016b suffix, so the stored reference is left alone
+  if(isAPA())return apaSort.sortRefs(cited,r=>toText(r.refHtml||""))
+    .map(({item,suffix})=>suffix?Object.assign({},item,{refHtml:apaSort.withSuffix(item.refHtml,suffix)}):item);
+  return cited.sort((x,y)=>refSortKey(x).localeCompare(refSortKey(y),undefined,{sensitivity:"base"}));
+}
+// a reference as it goes out: stored APA is rewritten when the style is Chicago
+// (static/refconvert.js); a reference already in Chicago passes through as is
+function refOut(r){
+  return isAPA()?(r.refHtml||""):refConvert.apaToChicago(r.refHtml||"");
+}
+// open the paragraph a citation sits in, scroll to it and select it
+function jumpToCite(cite){
+  for(let i=0;i<state.paragraphs.length;i++){
+    const pos=(state.paragraphs[i].draft||"").indexOf(cite);
+    if(pos<0)continue;
+    if(state.paragraphs[i].collapsed){state.paragraphs[i].collapsed=false;renderParas()}
+    const el=document.querySelector(`.para[data-i="${i}"]`);
+    if(!el)return false;
+    const ta=el.querySelector(".draft");
+    el.scrollIntoView({block:"center",behavior:"smooth"});
+    ta.focus();
+    ta.setSelectionRange(pos,pos+cite.length);
+    return true;
+  }
+  return false;
+}
+function renderRefs(){
+  const c=citedRefs();
+  $("refs").innerHTML=c.length?c.map(r=>`<p>${refOut(r)}</p>`).join(""):'<p class="empty">Cite a source in any draft, e.g. (Author Year, 12), and its reference appears here.</p>';
+  // walked with positions, so a year-only bracket can be judged against the
+  // name in the run-up to it, and anything you have waved off stays quiet
+  const b=bodyText();
+  const known=state.refs.filter(r=>r.author&&r.year);
+  const dropped=state.dismissedCites||[];
+  const odd=[];
+  const rx=/\([^()]*\b(?:1[6-9]|20)\d\d[a-z]?[^()]*\)/g;
+  let m;
+  while((m=rx.exec(b))!==null){
+    const cite=m[0];
+    if(dropped.indexOf(cite)>=0)continue;
+    const lead=b.slice(Math.max(0,m.index-NARRATIVE_REACH),m.index);
+    const ok=known.some(r=>refRegex(r).test(cite)||
+      (cite.indexOf(r.year)>=0&&namedBefore(r,lead)));
+    if(!ok)odd.push(cite);
+  }
+  // each unmatched citation links to the spot in the draft where it is used,
+  // so you can see what it was meant to cite without hunting for it
+  const seen=[];
+  odd.forEach(c=>{if(seen.indexOf(c)<0)seen.push(c)});
+  $("unknownCites").innerHTML=seen.length
+    ? "Not matched to a listed source: "+seen.map(c=>
+        `<span class="oddwrap"><a href="#" class="oddcite" data-c="${esc(c)}" title="Show where this is used">${esc(c)}</a>`+
+        `<button class="oddskip" data-c="${esc(c)}" title="This one is fine - stop flagging it">&#215;</button></span>`).join(" ")
+    : "";
+  document.querySelectorAll(".oddcite").forEach(a=>a.onclick=e=>{
+    e.preventDefault();jumpToCite(e.currentTarget.dataset.c);
+  });
+  document.querySelectorAll(".oddskip").forEach(btn=>btn.onclick=e=>{
+    state.dismissedCites=(state.dismissedCites||[]).concat([e.currentTarget.dataset.c]);
+    changed();
+  });
+}
+
+// indent each section by its heading level and colour it; a paragraph with
+// no heading belongs to the last heading above it, one step in from it
+function nestParas(){
+  let sec=0;
+  document.querySelectorAll(".para").forEach(el=>{
+    const p=state.paragraphs[+el.dataset.i];if(!p)return;
+    const lv=wantsHeadings()?hLevel(p):0;
+    if(lv)sec=lv;
+    el.dataset.lv=lv;el.dataset.sec=sec;
+    el.style.setProperty("--nest",lv?lv-1:sec);
+  });
+}
+function renderParas(){
+  const n=state.paragraphs.length;
+  $("paras").innerHTML=state.paragraphs.map((p,i)=>`
+  <div class="para${p.collapsed?" collapsed":""}" data-i="${i}">
+    <div class="ptop">
+      <button class="icon fold" title="${p.collapsed?"Expand":"Collapse"}" aria-expanded="${!p.collapsed}">${p.collapsed?"\u25b8":"\u25be"}</button>
+      <span class="num">¶${i+1}</span>
+      ${wantsHeadings()?`<select class="hlevel" title="${esc(levelTip(hLevel(p)))}" aria-label="Heading level">${
+        [0,1,2,3,4,5].map(n=>`<option value="${n}"${hLevel(p)===n?" selected":""}>${n?"L"+n:"\u2014"}</option>`).join("")}</select>`:""}
+      <input type="text" class="lbl" value="${esc(p.label)}" aria-label="Paragraph label">
+      <span class="sp"></span>
+      <span class="pwords" aria-label="Words in this paragraph"></span>
+      <button class="icon copy" title="Copy this paragraph">&#10697;</button>
+      <button class="icon up" title="Move up" ${i==0?"disabled":""}>↑</button>
+      <button class="icon down" title="Move down" ${i==n-1?"disabled":""}>↓</button>
+      <button class="icon del" title="Delete paragraph">✕</button>
+    </div>
+    <div class="row">
+      <div class="notes" contenteditable="true" spellcheck="true" data-placeholder="Ideas, facts, quotes, page numbers…"></div>
+      <div class="gutter" title="Drag to resize"></div>
+      <div class="dwrap"><div class="dback" aria-hidden="true"></div><textarea class="draft" placeholder="Your paragraph…">${esc(p.draft)}</textarea></div>
+      <div class="gutter rgutter" title="Drag to resize the draft. Double-click to match the discussion board."></div>
+    </div>
+  </div>`).join("");
+  document.querySelectorAll(".para").forEach(el=>{
+    const i=+el.dataset.i,p=state.paragraphs[i];
+    el.querySelector(".lbl").oninput=e=>{p.label=e.target.value;changed(e)};
+    const hl=el.querySelector(".hlevel");
+    if(hl)hl.onchange=e=>{p.level=+e.target.value;e.target.title=levelTip(p.level);nestParas();changed()};
+    const nb=el.querySelector(".notes");
+    setItems(nb,p.notes);
+    // quotes go yellow here as they already do in the source notes, so a direct
+    // quotation is obvious before it gets paraphrased into the draft
+    [...nb.children].forEach(markItem);
+    nb.addEventListener("beforeinput",e=>smartQuoteCE(e,nb));
+    nb.oninput=e=>{keepItems(nb);const it=currentItem(nb);if(it)markItem(it);
+      p.notes=getItems(nb);nb.classList.toggle("empty",!p.notes);changed(e)};
+    nb.onpaste=ev=>{ev.preventDefault();pasteItems(ev.clipboardData.getData("text/plain"));
+      [...nb.children].forEach(markItem);p.notes=getItems(nb);changed()};
+    nb.addEventListener("keydown",listKeydown);
+    el.querySelector(".draft").oninput=e=>{p.draft=e.target.value;changed(e)};
+    el.querySelector(".draft").addEventListener("input",e=>smartQuote(e,e.target));
+    el.querySelector(".draft").addEventListener("input",e=>autoCap(e,e.target));
+    el.querySelector(".draft").addEventListener("keydown",noDoubleSpace);
+    el.querySelector(".draft").addEventListener("paste",pasteSingleSpaced);
+    el.querySelector(".draft").addEventListener("paste",schedulePageCount);
+    el.querySelector(".fold").onclick=e=>{
+      p.collapsed=!p.collapsed;
+      el.classList.toggle("collapsed",p.collapsed);
+      const b=e.currentTarget;
+      b.textContent=p.collapsed?"\u25b8":"\u25be";
+      b.title=p.collapsed?"Expand":"Collapse";
+      b.setAttribute("aria-expanded",String(!p.collapsed));
+      changed();
+    };
+    el.querySelector(".copy").onclick=e=>copyPara(p,e.currentTarget);
+    el.querySelector(".up").onclick=()=>move(i,-1);
+    el.querySelector(".down").onclick=()=>move(i,1);
+    el.querySelector(".del").onclick=()=>{
+      if((p.notes||p.draft).trim()&&!confirm(`Delete ¶${i+1} "${p.label}"?`))return;
+      state.paragraphs.splice(i,1);renderParas();changed();
+    };
+    el.querySelector(".gutter").addEventListener("pointerdown",startDrag);
+    const rg=el.querySelector(".rgutter");
+    rg.addEventListener("pointerdown",startDragRight);
+    rg.addEventListener("dblclick",()=>{state.draftW=DRAFT_MATCH;applySplit();changed()});
+    paintDraft(el);
+  });
+  nestParas();
+  render();
+}
+function move(i,d){const a=state.paragraphs;[a[i],a[i+d]]=[a[i+d],a[i]];renderParas();changed()}
+$("addBtn").onclick=()=>{
+  const n=state.paragraphs.length;
+  state.paragraphs.push({label:"Body "+n,notes:"",draft:""});
+  renderParas();changed();
+  document.querySelector(`.para[data-i="${n}"] .notes`).focus();
+};
+
+// an outline from the Claude app: one paragraph per heading, bullets into its
+// notes. With every draft box still empty it replaces all the paragraphs;
+// once any draft is written, those paragraphs stay and the outline goes after.
+$("pasteOutline").onclick=async()=>{
+  const btn=$("pasteOutline"),say=t=>{btn.textContent=t;setTimeout(()=>btn.textContent="Paste outline from Claude",4000)};
+  let text;
+  try{text=await navigator.clipboard.readText()}catch(e){return say("Could not read the clipboard - allow it when the browser asks")}
+  const got=paraImport.parseParagraphs(text);
+  if(!got)return say("No outline on the clipboard - it needs ## headings over the bullets");
+  const drafted=state.paragraphs.some(p=>(p.draft||"").trim());
+  state.paragraphs=(drafted?state.paragraphs.filter(p=>(p.notes||"").trim()||(p.draft||"").trim()):[])
+    .concat(got.map(p=>({label:p.label,notes:p.notes,draft:"",level:p.level||0})));
+  renderParas();changed();
+  say(`Added ${got.length} paragraph${got.length===1?"":"s"}`);
+};
+
+// -- Autocorrect --------------------------------------------------------------
+// Word's own list (copied from MSO1033.acl) plus your additions and removals.
+// Additions live server-side (autocorrect.json) so every week's page shares them.
+// Word's own autocorrect list, kept in static/word_ac.json so the reply
+// draft in the dashboard can use the same one. Loaded by acLoad().
+let WORD_AC={};
+let acCustom={added:{},removed:[],updated:""},acIndex=null,acSuffix=[],acPrefill="";
+// discussion | reply | paper - paragraph labels are scaffolding for writing,
+// so only a paper carries them through to the finished text as headings.
+let assignKind="";
+let citeStyle="";          // e.g. "APA 7th edition"
+// What the submitted copy must look like, which is not what is comfortable
+// to type in. The draft boxes keep state.font; everything that leaves the
+// app - the launched post, a copied paragraph, the page estimate - uses this.
+let courseFormat=null;
+// True only when this assignment has had a format set on it deliberately. The
+// editor saves the built-in default back with every write, so a saved font that
+// simply equals the default is not a choice and must not beat the course.
+let fontPinned=false;
+function sameFont(a,b){
+  a=a||{};b=b||{};
+  return ["family","size","lh","indent"].every(k=>(a[k]||"")===(b[k]||""));
+}
+function outFont(){
+  const base=Object.assign({},DEFAULT_FONT,courseFormat||{});
+  if(!fontPinned)return base;
+  // an assignment's own setting wins, but only the parts it actually specifies,
+  // so a blank indent does not wipe the one the course requires
+  const f=state.font||{};
+  ["family","size","lh","indent"].forEach(k=>{if(f[k])base[k]=f[k]});
+  return base;
+}
+let aiNote="";             // the course's AI-assistance line, if it sets one
+// replies are short responses to a classmate and carry no such note
+const wantsAiNote=()=>!!aiNote&&assignKind!=="reply";
+// the course's line names its style; follow a style picked in the launcher
+const aiText=()=>isAPA()?aiNote:aiNote.replace(/\bAPA\b/g,"Chicago");
+// the course's style unless this assignment picks its own in the launcher
+const styleNow=()=>(state&&state.citeStyle)||citeStyle;
+const isApaName=n=>/APA/i.test(n||"");
+const isAPA=()=>/\bAPA\b/i.test(styleNow());
+const wantsHeadings=()=>assignKind==="paper";
+const acKey=k=>/^[A-Za-z' ]+$/.test(k)?k.toLowerCase():k;
+function acBuild(){
+  const m=Object.create(null);
+  for(const k in WORD_AC)m[acKey(k)]=WORD_AC[k];
+  acCustom.removed.forEach(k=>{delete m[acKey(k)]});
+  for(const k in acCustom.added)m[acKey(k)]=acCustom.added[k];
+  acSuffix=Object.keys(m).filter(k=>!/[A-Za-z0-9]/.test(k));
+  return m;
+}
+// Author surnames from the source list correct themselves in the draft:
+// "grissom" -> "Grissom", "dalsjo" -> "Dalsjö". Every surname in a reference's
+// author part counts (co-authors too); initials are too short to match.
+const foldKey=w=>w.normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase();
+function authorFix(tok){
+  if(!/^[\p{L}'’-]{3,}$/u.test(tok))return null;
+  const k=foldKey(tok);
+  for(const r of state.refs){
+    const names=toText(r.refHtml||"").split(/\(\s*(?:1[6-9]|20)\d\d|\(n\.d\./)[0]+" "+(r.author||"");
+    for(const w of names.match(/[\p{L}'’-]{3,}/gu)||[])if(foldKey(w)===k)return w;
+  }
+  return null;
+}
+function acLookup(tok){
+  const au=authorFix(tok);if(au!=null)return au;
+  if(!acIndex)acIndex=acBuild();
+  if(tok in acIndex)return acIndex[tok];
+  if(!/^[A-Za-z' ]+$/.test(tok))return null;
+  const rep=acIndex[tok.toLowerCase()];if(rep==null)return null;
+  if(tok.length>1&&tok===tok.toUpperCase())return rep.toUpperCase();
+  if(/^[A-Z]/.test(tok))return rep.charAt(0).toUpperCase()+rep.slice(1);
+  return rep;
+}
+function autocorrectAt(ta,pos){
+  const v=ta.value,end=pos-1;
+  let s=end;while(s>0&&!/\s/.test(v[s-1]))s--;
+  const starts=[];let p=s;
+  for(let n=1;n<5&&p>1&&v[p-1]===" ";n++){p--;while(p>0&&!/\s/.test(v[p-1]))p--;starts.unshift(p)}
+  starts.push(s);
+  const lead=v.slice(s,end).match(/^[("\u201c\u2018\[]+/);if(lead)starts.push(s+lead[0].length);
+  const fix=(st,tok,rep)=>{ta.setSelectionRange(st,end);document.execCommand("insertText",false,rep);return rep.length-tok.length};
+  for(const st of starts){
+    const tok=v.slice(st,end);if(!tok)continue;
+    const rep=acLookup(tok);if(rep!=null&&rep!==tok)return fix(st,tok,rep);
+  }
+  const tok=v.slice(s,end);
+  for(const k of acSuffix)if(tok.length>k.length&&tok.endsWith(k))return fix(end-k.length,k,acLookup(k));
+  return 0;
+}
+function acSaveLocal(){try{localStorage.setItem("bb-ac-custom",JSON.stringify(acCustom))}catch(e){}}
+function acChanged(){acCustom.updated=new Date().toISOString();acIndex=null;acSaveLocal();acWrite();renderAC()}
+async function acWrite(){
+  try{await fetch("/api/autocorrect",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify(acCustom)});
+    $("acLink").textContent="Synced ✓";
+  }catch(e){$("acLink").textContent="Saved locally (offline)"}
+}
+async function acLoad(){
+  try{
+    if(!Object.keys(WORD_AC).length){
+      WORD_AC=await (await fetch("/starscream/static/word_ac.json")).json();
+    }
+  }catch(e){}
+  try{const r=await fetch("/api/autocorrect");const j=await r.json();
+    const localNewer=acCustom.updated&&(!j.updated||acCustom.updated>j.updated);
+    if(!localNewer)acCustom={added:j.added||{},removed:j.removed||[],updated:j.updated||""};
+    $("acLink").textContent="Synced ✓";
+  }catch(e){$("acLink").textContent="Offline - using local copy"}
+  acIndex=null;acSaveLocal();renderAC();
+}
+function renderAC(){
+  const q=($("acFind").value||"").trim().toLowerCase();
+  const added=acCustom.added,mine=new Set(Object.keys(added).map(acKey)),gone=new Set(acCustom.removed.map(acKey));
+  const rows=Object.keys(added).map(k=>[k,added[k],"yours"]);
+  for(const k in WORD_AC)if(!mine.has(acKey(k))&&!gone.has(acKey(k)))rows.push([k,WORD_AC[k],"Word"]);
+  const hit=rows.filter(r=>!q||r[0].toLowerCase().includes(q)||r[1].toLowerCase().includes(q));
+  const MAX=250;
+  $("acList").innerHTML=hit.slice(0,MAX).map(([w,r,src])=>
+    `<div class="ac-row"><span class="ac-w">${esc(w)}</span><span class="ac-arrow">&rarr;</span><span class="ac-r">${esc(r)}</span>`+
+    `<span class="ac-tag${src==="yours"?" mine":""}">${src}</span><button class="ac-del" data-k="${esc(w)}" data-src="${src}" title="Remove">&#10005;</button></div>`).join("")+
+    (hit.length>MAX?`<div class="detail" style="padding:6px 0">${hit.length-MAX} more. Type to search.</div>`:"")+
+    (hit.length?"":`<div class="detail" style="padding:6px 0">No matches.</div>`);
+  $("acCount").textContent=`${Object.keys(added).length} yours \u00b7 ${rows.length} total`;
+}
+$("acList").onclick=e=>{
+  const b=e.target.closest(".ac-del");if(!b)return;
+  const k=b.dataset.k;
+  if(b.dataset.src==="yours")delete acCustom.added[k];
+  else if(!acCustom.removed.includes(k))acCustom.removed.push(k);
+  acChanged();
+};
+const AC_SMALL=new Set(["of","the","and","for","in","on","at","to","a","an","or","by"]);
+let acWithTouched=false,acWrongTouched=false;
+function acSuggest(w){
+  w=w.trim();if(!w)return "";
+  if(/\s/.test(w))return w.split(/\s+/).map((x,i)=>
+    i>0&&AC_SMALL.has(x.toLowerCase())?x.toLowerCase():x.charAt(0).toUpperCase()+x.slice(1)).join(" ");
+  if(/^[A-Za-z]{2,5}$/.test(w))return w.toUpperCase();
+  return "";
+}
+function acFillWith(){if(!acWithTouched)$("acRight").value=acSuggest($("acWrong").value)}
+$("acWrong").addEventListener("input",()=>{acWrongTouched=true;acFillWith();acDupeHint()});
+// Typing a term that already maps somewhere should say so, rather than
+// letting Add silently overwrite it.
+function acDupeHint(){
+  const el=$("acDupe");if(!el)return;
+  const w=$("acWrong").value.trim();
+  if(!w){el.textContent="";el.classList.remove("on");return}
+  if(!acIndex)acIndex=acBuild();
+  const key=acKey(w),cur=acIndex[key];
+  if(cur==null){el.textContent="";el.classList.remove("on");return}
+  const mine=Object.keys(acCustom.added).some(k=>acKey(k)===key);
+  el.textContent="already corrects to \u201c"+cur+"\u201d"+(mine?" (yours)":" (built in)")+" \u2013 Add will replace it";
+  el.classList.add("on");
+}
+$("acRight").addEventListener("input",()=>{acWithTouched=true;if(!acWrongTouched)$("acWrong").value=$("acRight").value.toLowerCase()});
+$("acRight").addEventListener("focus",()=>{if(!acWithTouched)$("acRight").select()});
+function acAdd(){
+  const w=$("acWrong").value.trim(),r=$("acRight").value.trim();
+  if(!w||!r||w===r)return;
+  const key=acKey(w);
+  for(const k in acCustom.added)if(acKey(k)===key)delete acCustom.added[k];
+  acCustom.added[key]=r;
+  acCustom.removed=acCustom.removed.filter(k=>acKey(k)!==key);
+  $("acWrong").value="";$("acRight").value="";$("acFind").value="";acWithTouched=false;acWrongTouched=false;$("acWrong").focus();
+  acDupeHint();
+  acChanged();
+  acApplyEntry(w,r);
+}
+function acApplyEntry(w,r){
+  const plain=/^[A-Za-z' ]+$/.test(acKey(w));
+  const re=new RegExp("\\b"+w.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"\\b",plain?"gi":"g");
+  let touched=false;
+  document.querySelectorAll(".para").forEach(el=>{
+    const ta=el.querySelector(".draft"),p=state.paragraphs[+el.dataset.i];
+    const nv=ta.value.replace(re,m=>{
+      if(!plain)return m;
+      if(m.length>1&&m===m.toUpperCase())return r.toUpperCase();
+      if(/^[A-Z]/.test(m))return r.charAt(0).toUpperCase()+r.slice(1);
+      return r;
+    });
+    if(nv!==ta.value){ta.value=nv;p.draft=nv;touched=true}
+  });
+  if(touched)changed();
+}
+$("acAdd").onclick=acAdd;
+["acWrong","acRight"].forEach(id=>$(id).addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();acAdd()}}));
+$("acFind").oninput=renderAC;
+function showAC(open){
+  // embedded, both popups sit at the same spot under the header - only one at a time
+  if(open&&typeof showFmt==="function")showFmt(false);
+  $("acWrap").classList.toggle("open",open);$("acBtn").classList.toggle("on",open);
+  $("acBtn").setAttribute("aria-expanded",String(open));
+}
+$("acBtn").onmousedown=()=>{const a=document.activeElement;
+  acPrefill=(a&&a.classList&&a.classList.contains("draft"))?a.value.slice(a.selectionStart,a.selectionEnd).trim():""};
+$("acBtn").onclick=()=>{
+  const open=!$("acWrap").classList.contains("open");
+  showAC(open);
+  if(!open)return;
+  renderAC();
+  if(acPrefill&&acPrefill.length<60&&!/\s{2}/.test(acPrefill)){$("acWrong").value=acPrefill;acWithTouched=false;acFillWith();$("acRight").focus()}
+  else $("acWrong").focus();
+};
+$("acClose").onclick=()=>showAC(false);
+$("acPop").addEventListener("keydown",e=>{if(e.key==="Escape"){showAC(false);$("acBtn").focus()}});
+document.addEventListener("mousedown",e=>{if(!$("acWrap").contains(e.target))showAC(false)});
+
+// -- find and replace across every paragraph's draft -------------------------
+// case is ignored when matching (the way Word searches with Match case off) and
+// the replacement is inserted verbatim. Every hit is reported back with the
+// four words on either side so a sweeping change can be eyeballed afterwards.
+// the surrounding text is taken verbatim, spacing and all - rejoining split
+// words would invent a space where the match sat mid-word ("hypo|thesis")
+const rpBefore=s=>(s.match(/(?:\s*\S+){0,4}\s*$/)||[""])[0];
+const rpAfter=s=>(s.match(/^(?:\s*\S+){0,4}/)||[""])[0];
+function rpRun(){
+  const find=$("rpFind").value,rep=$("rpWith").value;
+  if(!find){$("rpMsg").textContent="Type what to find first.";$("rpHits").innerHTML="";return}
+  const re=new RegExp(escRe(find),"gi");
+  const hits=[];
+  document.querySelectorAll(".para").forEach(el=>{
+    const ta=el.querySelector(".draft"),p=state.paragraphs[+el.dataset.i];
+    const val=ta.value||"";
+    if(!val)return;
+    let m;re.lastIndex=0;
+    while((m=re.exec(val))!==null){
+      hits.push({where:(p.label||"").trim()||("Paragraph "+(+el.dataset.i+1)),
+        before:rpBefore(val.slice(0,m.index)),hit:m[0],
+        after:rpAfter(val.slice(m.index+m[0].length))});
+      if(m[0].length===0)re.lastIndex++;
+    }
+    const nv=val.replace(re,rep);
+    if(nv!==val){ta.value=nv;p.draft=nv}
+  });
+  if(!hits.length){$("rpMsg").textContent='No draft text matches "'+find+'".';$("rpHits").innerHTML="";return}
+  changed();
+  $("rpMsg").textContent=hits.length+(hits.length===1?" replacement":" replacements")+" made.";
+  $("rpHits").innerHTML=hits.map(h=>`<div class="rp-hit"><span class="rp-where">${esc(h.where)}</span><span class="rp-ctx">${
+    esc(h.before)}${rep?`<mark>${esc(rep)}</mark>`:`<del>${esc(h.hit)}</del>`}${esc(h.after)}</span></div>`).join("");
+}
+function showRp(open){
+  if(open){if(typeof showAC==="function")showAC(false);if(typeof showFmt==="function")showFmt(false);if(typeof showIt==="function")showIt(false)}
+  $("rpWrap").classList.toggle("open",open);$("rpBtn").classList.toggle("on",open);
+  $("rpBtn").setAttribute("aria-expanded",String(open));
+}
+let rpPrefill="";
+$("rpBtn").onmousedown=()=>{const a=document.activeElement;
+  rpPrefill=(a&&a.classList&&a.classList.contains("draft"))?a.value.slice(a.selectionStart,a.selectionEnd).trim():""};
+$("rpBtn").onclick=()=>{
+  const open=!$("rpWrap").classList.contains("open");
+  showRp(open);
+  if(!open)return;
+  $("rpHits").innerHTML="";
+  $("rpMsg").textContent="Case is ignored when finding; the replacement goes in exactly as typed.";
+  if(rpPrefill&&rpPrefill.length<80)$("rpFind").value=rpPrefill;
+  $("rpFind").focus();$("rpFind").select();
+};
+$("rpGo").onclick=rpRun;
+["rpFind","rpWith"].forEach(id=>$(id).addEventListener("keydown",e=>{
+  if(e.key==="Enter"){e.preventDefault();rpRun()}}));
+$("rpClose").onclick=()=>showRp(false);
+$("rpPop").addEventListener("keydown",e=>{if(e.key==="Escape"){showRp(false);$("rpBtn").focus()}});
+document.addEventListener("mousedown",e=>{if(!$("rpWrap").contains(e.target))showRp(false)});
+function showIt(open){
+  if(open){showRp(false);if(typeof showAC==="function")showAC(false);if(typeof showFmt==="function")showFmt(false)}
+  $("itWrap").classList.toggle("open",open);$("itBtn").classList.toggle("on",open);
+  $("itBtn").setAttribute("aria-expanded",String(open));
+  if(open)$("italicTerms").focus();
+}
+$("itBtn").onclick=()=>showIt(!$("itWrap").classList.contains("open"));
+$("itClose").onclick=()=>showIt(false);
+$("itPop").addEventListener("keydown",e=>{if(e.key==="Escape"){showIt(false);$("itBtn").focus()}});
+document.addEventListener("mousedown",e=>{if(!$("itWrap").contains(e.target))showIt(false)});
+
+// -- Word-style autocapitalize, x-placeholder highlight, one-space rule ------
+const NO_CAP_AFTER=new Set(["e.g","i.e","etc","vs","cf","pp","al","approx","dr","mr","mrs","ms","st",
+  "no","vol","ed","eds","fig","jan","feb","mar","apr","jun","jul","aug","sep","sept","oct","nov","dec",
+  "u.s","u.k","inc","ltd","co","jr","sr","gen","col","lt","sgt","gov","sen","rep","dept"]);
+function sentenceStart(before){
+  const pre=before.replace(/[("\u201c\u2018\[]*$/,"");
+  if(!pre.trim())return true;
+  const gap=pre.match(/\s+$/);if(!gap)return false;
+  if(gap[0].includes("\n"))return true;
+  const t=pre.slice(0,-gap[0].length);
+  const end=t.match(/([.!?])[)"\u201d\u2019\]]*$/);if(!end)return false;
+  if(end[1]==="."){
+    const tok=((t.match(/(\S+)\.[)"\u201d\u2019\]]*$/)||[])[1]||"").replace(/^[("\u201c\u2018\[]+/,"").toLowerCase();
+    if(NO_CAP_AFTER.has(tok))return false;
+    if(/^[a-z]$/.test(tok))return false;
+  }
+  return true;
+}
+function autoCap(e,ta){
+  if(e.inputType==="insertText"){if(!/^[\s.,;:!?)\]"\u201d\u2019]$/.test(e.data||""))return}
+  else if(e.inputType!=="insertLineBreak")return;
+  const v=ta.value,pos=ta.selectionStart;
+  if(ta.selectionEnd!==pos)return;
+  setTimeout(()=>{
+    if(ta.value.slice(0,pos)!==v.slice(0,pos))return;
+    const a=ta.selectionStart,b=ta.selectionEnd,had=document.activeElement===ta;
+    const shift1=autocorrectAt(ta,pos),shift2=xFixAt(ta,pos+shift1);
+    const shift3=titleFixAt(ta,pos+shift1+shift2);
+    const sh=shift1+shift2+shift3;
+    capitalizeAt(ta,pos+sh);
+    ta.setSelectionRange(a+sh,b+sh);
+    if(!had)ta.blur();
+  },0);
+}
+// On an APA course an article title belongs in quotation marks, title case. The
+// draft box cannot show italics, so rather than tint the title and leave the
+// typing to be fixed later, it is rewritten in place the moment it is finished
+// - the same execCommand route autocorrect uses, so undo still works.
+// A straight quote typed in a draft becomes the curly one: opening at the start
+// of the text or after a space, bracket or dash, closing otherwise - which also
+// makes an apostrophe inside a word come out right. Goes through execCommand so
+// it stays on the undo stack, and runs before autoCap so that still sees settled
+// text when its timer fires.
+const SMART={'"':["\u201c","\u201d"],"'":["\u2018","\u2019"]};
+function smartQuote(e,ta){
+  if(e.inputType!=="insertText")return;
+  const pair=SMART[e.data];
+  if(!pair)return;
+  const pos=ta.selectionStart;
+  if(ta.selectionEnd!==pos||ta.value[pos-1]!==e.data)return;
+  const before=ta.value[pos-2]||"";
+  const open=!before||/[\s(\[\{\u2014\u2013\u2018\u201c-]/.test(before);
+  ta.setSelectionRange(pos-1,pos);
+  document.execCommand("insertText",false,pair[open?0:1]);
+}
+// Titles written before the rewrite existed are still bare in the box, even
+// though the launched post has always quoted them. The same correction runs
+// once when an assignment opens, so the box matches what goes out. Idempotent:
+// anything already sitting in quotes is left alone.
+function fixExistingTitles(){
+  if(!isAPA())return 0;
+  const quoted=sourceTitles().quoted;
+  if(!quoted.length)return 0;
+  const canon=new Map(quoted.map(q=>[q.toLowerCase(),q]));
+  // a trailing comma or full stop is taken with the title so it can be tucked
+  // inside the closing quote
+  const re=new RegExp("(?:"+quoted.slice().sort((a,b)=>b.length-a.length)
+    .map(escRe).join("|")+")[,.]?","gi");
+  let n=0;
+  (state.paragraphs||[]).forEach(p=>{
+    const before=p.draft||"";
+    if(!before)return;
+    const after=before.replace(re,(m,off)=>{
+      const punct=/[,.]$/.test(m)?m.slice(-1):"";
+      const core=punct?m.slice(0,-1):m;
+      const b=before[off-1]||"",a=before[off+m.length]||"";
+      if(/[\u201c"\u2018]/.test(b)||/[\u201d"\u2019]/.test(a))return m;
+      n++;
+      return "\u201c"+apaTitleCase(canon.get(core.toLowerCase())||core)+punct+"\u201d";
+    });
+    if(after!==before)p.draft=after;
+  });
+  return n;
+}
+// the notes boxes are contenteditable, so the caret work is a Range rather
+// than selectionStart - same rule, different plumbing
+function smartQuoteCE(e,box){
+  if(e.inputType!=="insertText")return;
+  const pair=SMART[e.data];
+  if(!pair)return;
+  const sel=getSelection();
+  if(!sel.rangeCount)return;
+  const r=sel.getRangeAt(0);
+  if(!r.collapsed||!box.contains(r.startContainer))return;
+  const b=document.createRange();
+  b.selectNodeContents(box);
+  b.setEnd(r.startContainer,r.startOffset);
+  const prev=b.toString().slice(-1);
+  const open=!prev||/[\s(\[{\u2014\u2013-]/.test(prev);
+  e.preventDefault();
+  document.execCommand("insertText",false,pair[open?0:1]);
+}
+function titleFixAt(ta,pos){
+  if(!isAPA())return 0;
+  const quoted=sourceTitles().quoted;
+  if(!quoted.length)return 0;
+  const v=ta.value,upto=v.slice(0,pos-1);     // pos-1 is the space just typed
+  const low=upto.toLowerCase();
+  for(const title of quoted.slice().sort((a,b)=>b.length-a.length)){
+    // matched without regard to case: correcting the case is the point, so the
+    // title has to be recognised however it was typed
+    if(!low.endsWith(title.toLowerCase()))continue;
+    const s=pos-1-title.length;
+    // already in quotes, or mid-word: leave it alone
+    if(/[\u201c"]/.test(v[s-1]||""))return 0;
+    if(s>0&&/[A-Za-z0-9]/.test(v[s-1]))return 0;
+    // the reference's own wording wins over whatever was typed. A comma or full
+    // stop goes inside the closing quote, which is what APA follows.
+    const trig=v[pos-1]||"",tuck=/[,.]/.test(trig);
+    const end=tuck?pos:pos-1;
+    const out="\u201c"+apaTitleCase(title)+(tuck?trig:"")+"\u201d";
+    if(out===v.slice(s,end))return 0;
+    ta.setSelectionRange(s,end);
+    document.execCommand("insertText",false,out);
+    return out.length-(end-s);
+  }
+  return 0;
+}
+function xFixAt(ta,pos){
+  const v=ta.value,end=pos-1;
+  let s=end;while(s>0&&!/\s/.test(v[s-1]))s--;
+  const tok=v.slice(s,end);
+  if(!/^x+$/i.test(tok)||tok===tok.toUpperCase())return 0;
+  ta.setSelectionRange(s,end);document.execCommand("insertText",false,tok.toUpperCase());
+  return 0;
+}
+function capitalizeAt(ta,pos){
+  const v=ta.value,we=pos-1;let ws=we;
+  while(ws>0&&/[A-Za-z'\u2019]/.test(v[ws-1]))ws--;
+  if(ws===we||!/^[a-z]/.test(v.slice(ws,we))||!sentenceStart(v.slice(0,ws)))return;
+  ta.setSelectionRange(ws,ws+1);
+  document.execCommand("insertText",false,v[ws].toUpperCase());
+}
+const SENT_END=/[.!?]["\u201d\u2019)\]]?$/;
+function noDoubleSpace(e){
+  if(e.key!==" "||e.ctrlKey||e.altKey||e.metaKey)return;
+  const ta=e.target,a=ta.selectionStart,b=ta.selectionEnd,v=ta.value;
+  const afterEnd=SENT_END.test(v.slice(0,a));
+  const secondAfterEnd=v[a-1]===" "&&SENT_END.test(v.slice(0,a-1));
+  if(afterEnd&&v[b]===" "){e.preventDefault();ta.setSelectionRange(b+1,b+1)}  // step over the space already there
+  else if(secondAfterEnd)e.preventDefault();
+}
+function pasteSingleSpaced(e){
+  const s=e.clipboardData.getData("text/plain");
+  const fixed=s.replace(/([.!?]["\u201d\u2019)\]]?) {2,}/g,"$1 ");
+  if(fixed===s)return;
+  e.preventDefault();
+  document.execCommand("insertText",false,fixed);
+}
+// A reference carries <i>…</i> around exactly what APA and Chicago want in
+// italics - the book or journal title. So the sources themselves say which
+// strings to mark; nothing has to be guessed from the prose.
+// APA 7 title case: first word, the word after a colon or dash, and anything of
+// four letters or more. Short joining words stay lower unless they lead. A word
+// already carrying capitals beyond its first letter is an acronym - left alone.
+const APA_MINOR=new Set(("a an the and but or nor for yet so at by in of on to up via per "+
+  "as if off out vs with from into over").split(" "));
+function apaTitleCase(s){
+  let lead=true;
+  return s.split(/(\s+)/).map(w=>{
+    if(!w.trim())return w;
+    if(/[A-Z]/.test(w.slice(1)))return w;              // OSINT, NATO, US
+    const bare=w.replace(/[^A-Za-z].*$/,"");
+    const cap=lead||bare.length>=4||!APA_MINOR.has(bare.toLowerCase());
+    lead=/[:\u2014\u2013-]$/.test(w);                   // next word leads a subtitle
+    return cap?w.charAt(0).toUpperCase()+w.slice(1):w.toLowerCase();
+  }).join("");
+}
+// A reference marks its container with <i> and its article or chapter with
+// quotation marks. Which of those gets italicised in the body depends on the
+// course's style, so they are kept apart.
+let italicTerms=[];
+function sourceTitles(){
+  const italic=[],quoted=[];
+  const keep=(list,s)=>{
+    const v=(s||"").trim().replace(/[\s.,;:]+$/,"");
+    if(v.length>3)list.push(v);
+  };
+  (state.refs||[]).forEach(r=>{
+    const d=document.createElement("div");
+    d.innerHTML=r.refHtml||"";
+    // APA italicises a journal with its volume ("Security Studies, 25"), but the
+    // draft names the journal alone - so the name without the volume counts too
+    d.querySelectorAll("i,em").forEach(e=>{
+      keep(italic,e.textContent);
+      keep(italic,e.textContent.replace(/,\s*\d+\s*$/,""));
+    });
+    // APA writes the article title plain, so it cannot be found by its quotes -
+    // the scan returns it as its own field. Older references, written before
+    // that field existed, still have it in quotation marks.
+    if(r.title)keep(quoted,r.title);
+    else{
+      const txt=d.textContent||"";
+      (txt.match(/\u201c[^\u201d]+\u201d|"[^"\n]+"/g)||[])
+        .forEach(q=>keep(quoted,q.slice(1,-1)));
+    }
+  });
+  // the course's own always-italic names (ships and the like) go with the containers
+  italicTerms.forEach(t=>keep(italic,t));
+  const uniq=l=>[...new Set(l)];
+  return {italic:uniq(italic),quoted:uniq(quoted)};
+}
+function italicTitles(){
+  const {italic,quoted}=sourceTitles();
+  // longest first, so a title that contains a shorter one still matches whole
+  return [...new Set(italic.concat(quoted))].sort((a,b)=>b.length-a.length);
+}
+// wraps titles inside text that has ALREADY been html-escaped, so the titles
+// are escaped the same way before being turned into a pattern
+// For the launched post. The container is always italic; the article title is
+// italic for the Chicago-style courses and quoted, in title case, for APA.
+function styleTitles(escaped){
+  const {italic,quoted}=sourceTitles();
+  const italicEsc=new Set(italic.map(x=>esc(x).toLowerCase()));
+  const quotedEsc=new Set(quoted.map(x=>esc(x).toLowerCase()));
+  const all=[...new Set(italic.concat(quoted))].sort((a,b)=>b.length-a.length);
+  if(!all.length)return escaped;
+  const re=new RegExp("(?:"+all.map(x=>escRe(esc(x))).join("|")+")[,.]?","gi");
+  return escaped.replace(re,(m,off)=>{
+    const punct=/[,.]$/.test(m)?m.slice(-1):"";
+    const core=punct?m.slice(0,-1):m;
+    const key=core.toLowerCase();
+    if(isAPA()&&quotedEsc.has(key)&&!italicEsc.has(key)){
+      // the draft may already carry the quotes, having been fixed as it was typed
+      const before=escaped[off-1]||"",after=escaped[off+m.length]||"";
+      if(/[\u201c"]/.test(before)&&/[\u201d"]/.test(after))return m;
+      return "\u201c"+apaTitleCase(core)+punct+"\u201d";
+    }
+    return "<i>"+core+"</i>"+punct;
+  });
+}
+// On APA the article title is rewritten into quotes as you type, so it needs no
+// tint; the container still does, since a textarea cannot show italics.
+function boxTitles(){
+  const {italic,quoted}=sourceTitles();
+  const list=isAPA()?italic:italic.concat(quoted);
+  return [...new Set(list)].sort((a,b)=>b.length-a.length);
+}
+function wrapTitles(escaped,open,close){
+  const titles=boxTitles();
+  if(!titles.length)return escaped;
+  const re=new RegExp("("+titles.map(x=>escRe(esc(x))).join("|")+")","gi");
+  return escaped.replace(re,open+"$1"+close);
+}
+function markPlaceholders(s){
+  const e=s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  // titles first: they are the longer match, and the placeholder pattern can
+  // then run over the result without reaching inside the spans it inserts
+  const w=wrapTitles(e,'<span class="ti">','</span>');
+  return w.replace(/\bx+\b/gi,'<span class="ph">$&</span>')
+    .replace(/\([^()\n]*\)/g,'<span class="pa">$&</span>')+"\n ";
+}
+function paintDraft(el){const ta=el.querySelector(".draft"),back=ta.previousElementSibling,h=markPlaceholders(ta.value);if(back.innerHTML!==h)back.innerHTML=h}
+
+// -- column widths -------------------------------------------------------------
+function applySplit(){
+  const s=document.documentElement.style;
+  s.setProperty("--ideas-w",state.ideasW+"px");
+  s.setProperty("--draft-w",(state.draftW||830)+"px");
+}
+
+// -- draft format --------------------------------------------------------------
+// The boxes always read the same - Lato at the usual size - whatever an
+// assignment has saved. They are for writing in; what the work is graded on is
+// applied on the way out by outFont(), and the page estimate measures that.
+function applyFont(){
+  const s=document.documentElement.style,f=state.font||DEFAULT_FONT;
+  s.setProperty("--draft-family",DEFAULT_FONT.family+',"Segoe UI",sans-serif');
+  s.setProperty("--draft-size",DEFAULT_FONT.size);
+  s.setProperty("--draft-lh",DEFAULT_FONT.lh);
+  s.setProperty("--draft-indent",DEFAULT_FONT.indent||"0");
+  // an assignment saved with some other font must not be silently switched,
+  // so its own family is added to the list rather than dropped
+  const famSel=$("fmtFamily"),fam=f.family||DEFAULT_FONT.family;
+  if(![...famSel.options].some(o=>o.value===fam)){
+    const o=document.createElement("option");o.value=o.textContent=fam;famSel.appendChild(o);
+  }
+  famSel.value=fam;$("fmtSize").value=f.size||"";$("fmtLh").value=f.lh||"";
+  $("fmtIndent").value=f.indent||"";
+}
+function showFmt(open){
+  if(open)showAC(false);
+  $("fmtWrap").classList.toggle("open",open);$("fmtBtn").classList.toggle("on",open);
+  $("fmtBtn").setAttribute("aria-expanded",String(open));
+}
+$("fmtBtn").onclick=()=>{const open=!$("fmtWrap").classList.contains("open");showFmt(open);if(open)$("fmtFamily").focus()};
+$("fmtClose").onclick=()=>showFmt(false);
+$("fmtPop").addEventListener("keydown",e=>{if(e.key==="Escape"){showFmt(false);$("fmtBtn").focus()}});
+document.addEventListener("mousedown",e=>{if(!$("fmtWrap").contains(e.target))showFmt(false)});
+["fmtFamily","fmtSize","fmtLh","fmtIndent"].forEach(id=>$(id).addEventListener("input",e=>{
+  fontPinned=true;
+  state.font={family:$("fmtFamily").value.trim(),size:$("fmtSize").value.trim(),lh:$("fmtLh").value.trim(),
+    indent:$("fmtIndent").value.trim()};
+  applyFont();changed(e);
+}));
+const DRAFT_MATCH=830;
+function startDragRight(e){
+  const g=e.currentTarget,wrap=g.previousElementSibling;g.classList.add("drag");g.setPointerCapture(e.pointerId);
+  const mv=ev=>{state.draftW=Math.round(Math.max(300,ev.clientX-wrap.getBoundingClientRect().left));applySplit()};
+  const up=()=>{g.classList.remove("drag");g.removeEventListener("pointermove",mv);g.removeEventListener("pointerup",up);changed()};
+  g.addEventListener("pointermove",mv);g.addEventListener("pointerup",up);
+}
+function startDrag(e){
+  const g=e.currentTarget,row=g.parentElement;g.classList.add("drag");g.setPointerCapture(e.pointerId);
+  const mv=ev=>{const r=row.getBoundingClientRect();state.ideasW=Math.round(Math.max(200,ev.clientX-r.left));applySplit()};
+  const up=()=>{g.classList.remove("drag");g.removeEventListener("pointermove",mv);g.removeEventListener("pointerup",up);changed()};
+  g.addEventListener("pointermove",mv);g.addEventListener("pointerup",up);
+}
+
+// -- checks: a few generic mechanical ones are automatic, everything else is
+// whatever you type in for this week's rubric --------------------------------
+function autoChecks(){
+  const b=bodyText(),out=[];
+  const parens=b.match(/\([^()]*\b(1[6-9]|20)\d\d[a-z]?[^()]*\)/g)||[];
+  // one bracket can hold several works - "(Gilli, 2019; Grissom, 2006)" is two
+  const nCites=parens.reduce((n,c)=>n+c.split(";").filter(x=>/\b(1[6-9]|20)\d\d/.test(x)).length,0);
+  const srcNote=` · ${citedRefs().length} sources`;
+  // the week's own minimum wins over the generic one, so the two do not
+  // contradict each other in the same list
+  const needCites=Math.max(0,...state.reqChecks.map(r=>r.minCites));
+  if(needCites>0){
+    out.push({name:`At least ${needCites} in-text citations`,
+      res:nCites>=needCites?"pass":nCites?"part":"fail",
+      detail:`${nCites} found`+srcNote});
+  }else{
+    out.push({name:"More than two in-text citations",res:nCites>2?"pass":nCites>0?"part":"fail",detail:`${nCites} found`+srcNote});
+  }
+  srcOrder().filter(r=>r.author&&r.year).forEach(r=>{
+    const it=isCited(r,b);          // counts "Orlov (2021, 311)" as well as "(Orlov 2021, 311)"
+    out.push({name:`${r.author} (${r.year})`,res:it?"pass":"fail",detail:it?"cited · in references":"not cited yet",sub:true});
+  });
+  const dbl=(b.match(/[.?!]["”’)]?[ ]{2,}\S/g)||[]).length;
+  out.push({name:"One space after periods",res:dbl?"fail":"pass",detail:dbl?`${dbl} double spaces`:"clean"});
+  const noPage=parens.filter(c=>!/\d/.test(c.replace(/(1[6-9]|20)\d\d/,""))).length;
+  out.push({name:"Page numbers on citations",res:noPage?"part":"pass",detail:noPage?`${noPage} without a page number`:"ok"});
+  const wc=words(b);
+  state.reqChecks.filter(it=>it.minWords>0).forEach(it=>{
+    out.push({name:it.text,
+      res:wc>=it.minWords?"pass":wc>=it.minWords*0.6?"part":"fail",
+      detail:`${wc} of ${it.minWords} words`});
+  });
+  return out;
+}
+document.querySelectorAll(".fold").forEach(card=>{
+  if(localStorage.getItem("shut:"+card.id)==="1")card.classList.add("shut");
+  card.querySelector(".foldh").onclick=()=>{
+    const shut=card.classList.toggle("shut");
+    localStorage.setItem("shut:"+card.id,shut?"1":"0");
+  };
+});
+function renderManual(){
+  $("manual").innerHTML=state.checks.map(c=>`<li data-id="${c.id}">
+    <input type="checkbox" ${c.done?"checked":""}>
+    <textarea class="chk-text" rows="1" placeholder="This week's requirement…">${esc(c.text)}</textarea>
+    <button class="icon chk-del" title="Remove">✕</button>
+  </li>`).join("");
+  state.checks.forEach(c=>{
+    const li=document.querySelector(`#manual li[data-id="${c.id}"]`);
+    li.querySelector('input[type=checkbox]').addEventListener("change",e=>{c.done=e.target.checked;changed()});
+    li.querySelector(".chk-text").addEventListener("input",e=>{c.text=e.target.value;changed()});
+    li.querySelector(".chk-del").addEventListener("click",()=>{
+      // one that came from the requirements would be merged back in on the next
+      // open, so removing it has to be remembered rather than just undone
+      if(/^req:/.test(c.id)&&state.dismissedReqs.indexOf(c.id)<0)state.dismissedReqs.push(c.id);
+      state.checks=state.checks.filter(x=>x.id!==c.id);renderManual();changed();
+    });
+  });
+}
+$("addCheckBtn").onclick=()=>{
+  const c={id:uid(),text:"",done:false};
+  state.checks.push(c);renderManual();changed();
+  document.querySelector(`#manual li[data-id="${c.id}"] .chk-text`).focus();
+};
+
+// -- how long this runs in Word: Letter paper with 1in margins leaves a text
+// block 6.5in wide and 9in tall. The draft is laid out off-screen at exactly
+// that width and measured. Word takes its line height from the font's own
+// metrics (single spacing for Times New Roman 12pt is ~13.8pt, not 12pt), so
+// the spacing multiplier is applied to that rather than to the point size.
+// Line breaking still differs slightly from Word's, so this is an estimate.
+let pageProbe=null;
+function pageCount(){
+  const paras=state.paragraphs.map(p=>p.draft.trim()).filter(Boolean);
+  if(!paras.length)return 0;
+  if(!pageProbe){
+    pageProbe=document.createElement("div");
+    pageProbe.style.cssText="position:absolute;left:-9999px;top:0;visibility:hidden;"+
+      "width:6.5in;white-space:pre-wrap;overflow-wrap:break-word";
+    document.body.appendChild(pageProbe);
+  }
+  const f=outFont();
+  pageProbe.style.fontFamily=(f.family||DEFAULT_FONT.family)+',"Segoe UI",sans-serif';
+  pageProbe.style.fontSize=f.size||DEFAULT_FONT.size;
+  pageProbe.style.lineHeight="normal";
+  pageProbe.textContent="Mg";                       // one line at the font's natural height
+  const single=pageProbe.getBoundingClientRect().height;
+  const px=parseFloat(getComputedStyle(pageProbe).fontSize)||16;
+  pageProbe.style.lineHeight=String((parseFloat(f.lh)||1)*(single/px||1.15));
+  const ind=outFont().indent||"0";
+  pageProbe.innerHTML=paras.map(t=>`<div style="text-indent:${esc(ind)} each-line">${esc(t)}</div>`).join("");
+  return pageProbe.getBoundingClientRect().height/96/9;
+}
+
+function render(){
+  renderRefs();
+  document.querySelectorAll(".para").forEach(paintDraft);
+  document.querySelectorAll(".para").forEach(el=>{
+    const w=words(el.querySelector(".draft").value);
+    const box=el.querySelector(".pwords");
+    if(box)box.textContent=w+(w===1?" word":" words");
+  });
+  paintSrcUse();
+  const a=autoChecks();
+  $("auto").innerHTML=a.map(c=>{
+    const open=c.sub&&c.res!=="pass";
+    return `<li${c.sub?' class="sub"':''}><span class="dot ${open?"open":c.res}">${open?"":c.res=="pass"?"✓":c.res=="fail"?"✕":"!"}</span><span>${esc(c.name)}<span class="detail">${esc(c.detail)}</span></span></li>`;
+  }).join("");
+  $("totals").textContent=`${words(bodyText())} words`;
+  postStatus();
+  return a;
+}
+
+// -- saving: STARSCREAM's own server storage, not a local file ----------------
+function payload(){
+  return {
+    discuss:{subject:state.subject,paragraphs:state.paragraphs,dismissedCites:state.dismissedCites||[],dismissedReqs:state.dismissedReqs||[],refs:state.refs.map(r=>({id:r.id,author:r.author,year:r.year,title:r.title,refHtml:r.refHtml,file:r.file,folder:r.folder,notes:r.notes,unsure:r.unsure})),checks:state.checks,
+      ideasW:state.ideasW,draftW:state.draftW,font:state.font,citeStyle:state.citeStyle||"",updated:new Date().toISOString()},
+    transcript:bodyText(),
+    transcript_html:bodyText(),
+    requirements_html:state.instructionsHtml,
+    requirements_text:state.instructions,
+    materials:materials
+  };
+}
+let renderPending=false;
+function changed(e){
+  try{localStorage.setItem("bb-discuss-"+week+"-"+aid,JSON.stringify(state))}catch(err){}
+  clearTimeout(saveTimer);saveTimer=setTimeout(save,1200);
+  clearTimeout(renderTimer);
+  const it=e&&e.inputType||"";
+  const midWord=(it==="insertText"&&!/[\s.,;:!?)\]"\u201d\u2019]/.test(e.data||""))||it.startsWith("delete");
+  if(midWord)renderTimer=setTimeout(render,700);else render();
+}
+async function save(){
+  if(week==null||!aid)return;
+  try{
+    const r=await fetch(withCourse(`/api/week/${week}/assignment/${aid}`),{method:"PUT",
+      headers:{"content-type":"application/json"},body:JSON.stringify(payload())});
+    if(!r.ok)throw new Error("save failed");
+    setStatus("Saved","ok");markSaved(new Date());
+  }catch(e){setStatus("Save failed - will retry","bad")}
+}
+function setStatus(t,c){$("status").textContent=t;$("status").className=c||"";postStatus()}
+function fmtSaved(d){return d.toLocaleTimeString([],{hour:"numeric",minute:"2-digit",second:"2-digit"})}
+function markSaved(d){$("lastSaved").textContent="Saved "+fmtSaved(d);postStatus()}
+
+// -- embedded in the STARSCREAM dashboard: its own header now drives our
+// Autocorrect/Format/Launch buttons and mirrors our word count/saved/status --
+function postStatus(){
+  if(!document.body.classList.contains("embedded"))return;
+  window.parent.postMessage({type:"disc-status",words:$("totals").textContent,
+    saved:$("lastSaved").textContent||"Not saved yet",status:$("status").textContent},"*");
+}
+window.addEventListener("message",e=>{
+  if(e.source!==window.parent)return;
+  const d=e.data||{};
+  if(d.type==="disc-open-ac"){showAC(true);renderAC()}
+  else if(d.type==="disc-open-fmt"){showFmt(true)}
+  else if(d.type==="disc-launch"){$("copyPostBtn").click()}
+  else if(d.type==="disc-open-rp"){$("rpBtn").click()}
+  else if(d.type==="disc-open-it"){$("itBtn").click()}
+  else if(d.type==="disc-count-pages"){countPages()}
+  else if(d.type==="disc-dictate"){dictate(d.text||"")}
+});
+
+// dictation from the dashboard's mic lands at the caret of the last paragraph
+// draft you clicked into (the first one if you haven't clicked any yet)
+let dictTarget=null;
+document.addEventListener("focusin",e=>{if(e.target.classList.contains("draft"))dictTarget=e.target});
+function dictate(text){
+  const ta=(dictTarget&&dictTarget.isConnected)?dictTarget:document.querySelector(".row .draft");
+  if(!ta||!text)return;
+  const s=ta.selectionStart,e=ta.selectionEnd,v=ta.value;
+  if(s&&!/\s/.test(v[s-1]))text=" "+text;
+  if(e<v.length&&!/[\s.,;:!?)\]]/.test(v[e]))text+=" ";
+  ta.setRangeText(text,s,e,"end");
+  ta.dispatchEvent(new Event("input"));
+}
+
+// -- notes list editor (bullets, Tab for sub-bullets) -------------------------
+function setItems(box,text){
+  box.innerHTML="";
+  (text?text.split("\n"):[""]).forEach(line=>{
+    const tabs=line.match(/^\t*/)[0].length,body=line.slice(tabs);
+    const d=document.createElement("div");
+    if(tabs)d.dataset.lvl=Math.min(3,tabs);
+    if(body)d.textContent=body;else d.appendChild(document.createElement("br"));
+    box.appendChild(d);
+  });
+  box.classList.toggle("empty",!text);
+}
+function getItems(box){
+  const out=[];
+  box.childNodes.forEach(n=>{
+    if(n.nodeType===3){if(n.nodeValue.trim())out.push(n.nodeValue)}
+    else out.push("\t".repeat(+(n.dataset&&n.dataset.lvl)||0)+n.innerText.replace(/\n+$/,""));
+  });
+  while(out.length&&!out[out.length-1].trim())out.pop();
+  return out.join("\n");
+}
+function currentItem(box){
+  const s=getSelection();if(!s.rangeCount)return null;
+  let n=s.anchorNode;while(n&&n.parentNode!==box)n=n.parentNode;
+  return n&&n.nodeType===1?n:null;
+}
+function listKeydown(e){
+  if(e.key!=="Tab"||e.ctrlKey||e.altKey||e.metaKey)return;
+  const box=e.currentTarget,s=getSelection();if(!s.rangeCount)return;
+  e.preventDefault();
+  keepItems(box);
+  const r=s.getRangeAt(0);
+  let items=[...box.children].filter(d=>r.intersectsNode(d));
+  if(!items.length){const c=currentItem(box);if(c)items=[c]}
+  items.forEach(d=>{const lvl=(+d.dataset.lvl||0)+(e.shiftKey?-1:1);
+    if(lvl<=0)delete d.dataset.lvl;else d.dataset.lvl=Math.min(3,lvl)});
+  box.dispatchEvent(new Event("input",{bubbles:true}));
+}
+function keepItems(box){
+  if(box.querySelector(":scope > div"))return;
+  const txt=box.textContent;setItems(box,txt);
+  const r=document.createRange(),last=box.lastChild;
+  r.selectNodeContents(last);r.collapse(false);
+  const s=getSelection();s.removeAllRanges();s.addRange(r);
+}
+function pasteItems(text){
+  text.replace(/\r/g,"").split("\n").forEach((line,i)=>{
+    if(i)document.execCommand("insertParagraph");
+    if(line)document.execCommand("insertText",false,line);
+  });
+}
+
+// -- assignment instructions (reuses the same requirements_html/text fields
+// the main STARSCREAM dashboard shows, so they stay in sync) ------------------
+const INSTR_TAGS={P:1,BR:1,UL:1,OL:1,LI:1,B:1,STRONG:1,I:1,EM:1,U:1,A:1,H1:1,H2:1,H3:1,H4:1,DIV:1};
+function scrubInstr(node){
+  [...node.children].forEach(el=>{
+    scrubInstr(el);
+    if(!INSTR_TAGS[el.tagName]){el.replaceWith(...el.childNodes);return}
+    [...el.attributes].forEach(a=>{if(!(el.tagName==="A"&&a.name==="href"))el.removeAttribute(a.name)});
+  });
+}
+function plainToHtml(s){
+  const e=x=>x.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  let out="",list=false;
+  s.replace(/\r/g,"").split("\n").forEach(line=>{
+    const m=line.match(/^\s*[\u2022\u25aa\u25e6\u2013*-]\s+(.*)$/);
+    if(m){if(!list){out+="<ul>";list=true}out+="<li>"+e(m[1])+"</li>";return}
+    if(list){out+="</ul>";list=false}
+    out+=line.trim()?"<p>"+e(line)+"</p>":"";
+  });
+  return out+(list?"</ul>":"");
+}
+function paintInstr(){
+  const has=!!$("instrText").textContent.trim(),view=$("instrView");
+  if(has)view.innerHTML=state.instructionsHtml;else view.textContent="No instructions yet. Click to paste them.";
+  $("instrPop").classList.toggle("empty",!has);
+  $("instrBtn").classList.toggle("has",has);
+}
+function saveInstr(){
+  const ed=$("instrText");
+  if(!ed.textContent.trim()&&!ed.querySelector("li"))ed.innerHTML="";
+  state.instructionsHtml=ed.innerHTML;
+  state.instructions=ed.innerText.trim();
+  paintInstr();changed();
+}
+function showInstr(open){
+  $("instrWrap").classList.toggle("open",open);
+  $("instrBtn").classList.toggle("on",open);
+  $("instrBtn").setAttribute("aria-expanded",String(open));
+  if(open)$("instrText").focus();
+}
+$("instrBtn").onclick=()=>showInstr(!$("instrWrap").classList.contains("open"));
+$("instrText").addEventListener("keydown",e=>{if(e.key==="Escape"){showInstr(false);$("instrBtn").focus()}});
+$("instrClose").onclick=()=>showInstr(false);
+$("instrList").onmousedown=e=>e.preventDefault();
+$("instrList").onclick=()=>{$("instrText").focus();document.execCommand("insertUnorderedList");saveInstr()};
+$("instrText").oninput=saveInstr;
+$("instrText").onfocus=()=>document.execCommand("defaultParagraphSeparator",false,"p");
+$("instrText").onblur=()=>document.execCommand("defaultParagraphSeparator",false,"div");
+$("instrText").onpaste=e=>{
+  e.preventDefault();
+  const html=e.clipboardData.getData("text/html");
+  if(html){const tmp=document.createElement("div");tmp.innerHTML=html;scrubInstr(tmp);document.execCommand("insertHTML",false,tmp.innerHTML)}
+  else document.execCommand("insertHTML",false,plainToHtml(e.clipboardData.getData("text/plain")));
+  saveInstr();
+};
+$("instrText").onkeydown=e=>{
+  if(e.key!==" ")return;
+  const box=$("instrText"),s=getSelection();
+  if(!s.rangeCount||!s.isCollapsed)return;
+  const r=s.getRangeAt(0),n=r.startContainer,off=r.startOffset;
+  if(n.nodeType!==3||n.parentElement.closest("li"))return;
+  const before=n.nodeValue.slice(0,off);
+  const lineStart=!n.previousSibling||n.previousSibling.nodeName==="BR";
+  if(!lineStart||(before!=="-"&&before!=="*"))return;
+  e.preventDefault();
+  let line=n.parentElement;
+  if(line===box){const p=document.createElement("p");n.replaceWith(p);p.appendChild(n);line=p}
+  n.nodeValue=n.nodeValue.slice(off);
+  if(!line.textContent)line.innerHTML="<br>";
+  const at=document.createRange();at.setStart(line,0);at.collapse(true);
+  s.removeAllRanges();s.addRange(at);
+  document.execCommand("insertUnorderedList");
+  const a=s.anchorNode,li=a&&(a.nodeType===3?a.parentElement:a).closest("li");
+  if(li&&li.parentElement.parentElement.tagName==="P"){
+    const ul=li.parentElement,p=ul.parentElement;
+    p.replaceWith(ul);
+    const back=document.createRange();back.setStart(li,0);back.collapse(true);
+    s.removeAllRanges();s.addRange(back);
+  }
+  saveInstr();
+};
+
+// -- source notes: quotes shown italic yellow in place ------------------------
+function markQuotes(s){
+  const e=s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  return e.replace(/(\u201c[^\u201d]*\u201d|"[^"\n]*")/g,'<span class="q">$1</span>')+"\n ";
+}
+function paintSrcUse(){
+  const used=new Set(citedRefs().map(r=>r.id));
+  document.querySelectorAll(".srcnote").forEach(box=>{
+    box.closest(".src").classList.toggle("unused",!used.has(box.dataset.id));
+  });
+  document.querySelectorAll(".para").forEach(el=>{
+    const draftN=normText(el.querySelector(".draft").value);
+    el.querySelectorAll(".notes > div").forEach(d=>{
+      paintNote(d,noteScore(d.textContent,draftN));
+    });
+  });
+  const bodyN=normText(bodyText());
+  document.querySelectorAll(".srcnote > div").forEach(d=>{
+    paintNote(d,noteScore(d.textContent,bodyN));
+  });
+}
+function normText(s){return s.toLowerCase().replace(/[“”]/g,'"').replace(/[‘’]/g,"'").replace(/\s+/g," ").trim()}
+// -- how much of a bullet has made it into the draft --------------------------
+// An exact substring match only catches text pasted over verbatim. Paraphrasing
+// is the normal case, so a bullet is scored on how many of its content words
+// turn up in the draft, with light stemming so plurals and tenses still count.
+const NOTE_STOP=new Set(("a an the and or but of to in on at for with from by as is are was were be been "+
+  "being it its this that these those he she they them their there here which who whom whose what when "+
+  "where why how not no than then so such can could will would shall should may might must do does did "+
+  "have has had i you we us our your my me if about into over under more most other some any each both").split(" "));
+const noteStem=w=>w.replace(/'s$/,"").replace(/(ies)$/,"y").replace(/(ing|ed|es|s)$/,"");
+function noteTokens(s){
+  const out=new Set();
+  (normText(s).match(/[a-z0-9][a-z0-9'-]*/g)||[]).forEach(w=>{
+    if(w.length<3||NOTE_STOP.has(w))return;
+    out.add(noteStem(w));
+  });
+  return out;
+}
+// 1 when the bullet appears verbatim, otherwise the share of its content words
+// present in the text. Bullets with fewer than two content words fall back to
+// the verbatim test, since one common word would otherwise score full marks.
+function noteScore(note,text){
+  const n=normText(note);if(!n)return 0;
+  if(normText(text).includes(n))return 1;
+  const B=noteTokens(note);if(B.size<2)return 0;
+  const D=noteTokens(text);
+  let hit=0;B.forEach(w=>{if(D.has(w))hit++});
+  return hit/B.size;
+}
+// Tuned on real paraphrases against near misses: genuine rewordings of a
+// bullet scored 50-71%, while text that merely shares the topic scored
+// 0-29%. The line sits in that gap.
+const NOTE_USED=0.45, NOTE_PART=0.25;
+
+// -- this week's requirements -----------------------------------------------
+// The headless run that reads the requirements marks the ones that are settled
+// by counting. Those join the auto checks; everything else is a judgement call
+// and becomes a checkbox in Your checks, ticked by hand.
+function normReq(list){
+  return (Array.isArray(list)?list:[]).map(c=>({
+    text:(c.text||"").trim(),
+    minWords:+c.min_words||0,
+    minCites:+c.min_citations||0
+  })).filter(c=>c.text);
+}
+const isCountable=it=>it.minWords>0||it.minCites>0;
+function paintNote(d,score){
+  d.classList.toggle("used-note",score>=NOTE_USED);
+  d.classList.toggle("part-note",score>=NOTE_PART&&score<NOTE_USED);
+  d.title=score>=NOTE_USED?"Covered ("+Math.round(score*100)+"% of its words are in the draft)"
+    :score>=NOTE_PART?"Partly covered ("+Math.round(score*100)+"%)"
+    :score>0?"Barely covered ("+Math.round(score*100)+"%)":"Not used yet";
+}
+const QUOTE_RE=/\u201c[^\u201d]*\u201d|"[^"\n]*"/g;
+const quoteHtml=s=>markQuotes(s).slice(0,-2);
+function needsMark(item){
+  if([...item.querySelectorAll("*")].some(e=>!(e.tagName==="BR"||(e.tagName==="SPAN"&&e.className==="q"))))return true;
+  return [...item.querySelectorAll(".q")].map(e=>e.textContent).join("\u0001")!==(item.textContent.match(QUOTE_RE)||[]).join("\u0001");
+}
+function markItem(item){
+  if(!needsMark(item))return;
+  const sel=getSelection();let off=null;
+  if(sel.rangeCount&&item.contains(sel.anchorNode)){
+    const r=document.createRange();r.selectNodeContents(item);r.setEnd(sel.anchorNode,sel.anchorOffset);off=r.toString().length;
+  }
+  item.innerHTML=quoteHtml(item.textContent)||"<br>";
+  if(off===null)return;
+  const w=document.createTreeWalker(item,NodeFilter.SHOW_TEXT);let n,left=off;
+  while((n=w.nextNode())){
+    if(left<=n.nodeValue.length){const r=document.createRange();r.setStart(n,left);r.collapse(true);sel.removeAllRanges();sel.addRange(r);return}
+    left-=n.nodeValue.length;
+  }
+  const r=document.createRange();r.selectNodeContents(item);r.collapse(false);sel.removeAllRanges();sel.addRange(r);
+}
+
+// -- sources: author/year (for citation detection), the reference itself
+// (typed with <i>…</i> where Chicago style wants italics), an optional linked
+// PDF from this assignment's materials, and a bulleted notes box -------------
+// a reference may carry italics and nothing else
+// Chicago wants curly quotes and an en dash in page ranges; Claude's scan and a
+// plain paste both hand over straight quotes and a hyphen. Only text nodes are
+// touched, so the <i> around a journal title survives.
+function tidyText(t){
+  // Page and year ranges take an en dash, but a DOI or URL has to keep its
+  // hyphens - 10.5038/1944-0472 came out as 1944–0472 and stopped resolving.
+  // So the swap runs per word and skips anything that looks like a link.
+  const EN=s=>s.split(/(\s+)/).map(w=>
+    /^(https?:|www\.|doi:)/i.test(w)||/doi\.org|\//.test(w)
+      ?w:w.replace(/(\d)-(\d)/g,"$1–$2")).join("");
+  return EN(t).replace(/"/g,(m,i,str)=>/[\s(\[{–—]/.test(str[i-1]||" ")?"“":"”")
+          .replace(/'/g,(m,i,str)=>/[\s(\[{]/.test(str[i-1]||" ")?"‘":"’");
+}
+function tidyRef(html){
+  const d=document.createElement("div");d.innerHTML=html||"";
+  (function walk(n){
+    n.childNodes.forEach(c=>{
+      if(c.nodeType===3)c.nodeValue=tidyText(c.nodeValue);else walk(c);
+    });
+  })(d);
+  return d.innerHTML;
+}
+// copied HTML reduced to its text plus <i>, or "" if it had no italics at all
+function italicsOnly(html){
+  if(!html||!/<(i|em)\b|font-style:\s*italic/i.test(html))return "";
+  const d=document.createElement("div");d.innerHTML=html;
+  let out="",any=false;
+  (function walk(n,ital){
+    n.childNodes.forEach(c=>{
+      if(c.nodeType===3){
+        const t=esc(c.nodeValue.replace(/\s+/g," "));
+        if(ital&&t.trim()){out+="<i>"+t+"</i>";any=true}else out+=t;
+      }else if(c.nodeType===1&&!/^(STYLE|SCRIPT|META|TITLE)$/.test(c.tagName)){
+        walk(c,ital||/^(I|EM)$/.test(c.tagName)||/italic/i.test(c.style&&c.style.fontStyle||""));
+      }
+    });
+  })(d,false);
+  return any?out.replace(/<\/i><i>/g,"").trim():"";
+}
+function cleanRef(box){
+  [...box.querySelectorAll("*")].forEach(el=>{
+    if(el.tagName==="I"||el.tagName==="EM"||el.tagName==="B"||el.tagName==="STRONG"){
+      [...el.attributes].forEach(a=>el.removeAttribute(a.name));
+    }else{el.replaceWith(...el.childNodes)}
+  });
+  return tidyRef(box.innerHTML.replace(/<br\s*\/?>/gi," ").trim());
+}
+function materialOptions(selected,isFolder){
+  const opt=(v,label,on)=>`<option value="${esc(v)}"${on?" selected":""}>${esc(label)}</option>`;
+  let html=`<option value=""${selected?"":" selected"}>(no linked PDF)</option>`;
+  if(folderPdfs.length){
+    html+=`<optgroup label="This week's folder">`+
+      folderPdfs.map(f=>opt("folder:"+f.file,f.file,isFolder&&f.file===selected)).join("")+`</optgroup>`;
+  }
+  if(materials.length){
+    html+=`<optgroup label="Uploaded to STARSCREAM">`+
+      materials.map(m=>opt(m.file,m.name||m.file,!isFolder&&m.file===selected)).join("")+`</optgroup>`;
+  }
+  return html;
+}
+// a source's PDF is either in the week folder or uploaded into the app
+function srcFileUrl(r){
+  if(!r.file)return "";
+  return r.folder?withCourse(`/api/week/${week}/folder/${encodeURIComponent(r.file)}`)
+                 :withCourse(`/api/week/${week}/assignment/${aid}/materials/${encodeURIComponent(r.file)}`);
+}
+// listed A-Z by author (the reference text when no author is set yet)
+function srcOrder(){
+  const k=r=>(r.author||toText(r.refHtml||"")).toLowerCase();
+  return [...state.refs].sort((x,y)=>k(x).localeCompare(k(y),undefined,{sensitivity:"base"}));
+}
+function renderSrcNotes(){
+  $("srcNotes").innerHTML=srcOrder().map(r=>`
+    <div class="src${r.open?"":" shut"}">
+      <div class="src-edit-row">
+        <button class="icon src-fold" data-id="${r.id}" title="${r.open?"Collapse":"Expand"}">${r.open?"▾":"▸"}</button>
+        <div class="src-html" contenteditable="true" spellcheck="true" data-id="${r.id}"
+             data-placeholder="${r.file?esc(r.file):"Citation - Ctrl+I italicises"}">${r.refHtml}</div>
+        ${r.unsure?` <button class="src-unsure" data-id="${r.id}" title="Some of this reference was guessed - the PDF did not say. Check it against the source, then click to clear this.">check</button>`:""}
+        ${r.file?`<a class="icon src-open" href="${srcFileUrl(r)}" target="_blank" rel="noopener" title="Open ${esc(r.file)}">&#8599;</a>`:""}
+        <button class="icon src-copy" data-id="${r.id}" title="Copy this citation">&#10697;</button><button class="icon src-del" data-id="${r.id}" title="Remove this source">✕</button></div>
+      <div class="src-edit">
+        ${r.editKey?`<span class="src-key">
+          <input type="text" class="src-author" data-id="${r.id}" placeholder="Author" value="${esc(r.author)}">
+          <input type="text" class="src-year" data-id="${r.id}" placeholder="Year" value="${esc(r.year)}">
+        </span>`:`<span class="src-key">
+          <span class="src-keytxt">cites as (${esc([r.author,r.year].filter(Boolean).join(" ")||"not set")})</span>
+          <button class="src-editkey" data-id="${r.id}">edit</button></span>`}
+        <span class="src-keytxt src-fileline">${r.file?esc(r.file):"no PDF linked"}</span>
+        ${r.file&&!r.picking?`<button class="src-change" data-id="${r.id}" title="Link a different PDF">change pdf</button>`:`<select class="src-file" data-id="${r.id}">${materialOptions(r.file,r.folder)}</select>`}
+      </div>
+      <div class="notes srcnote" contenteditable="true" spellcheck="true" data-id="${r.id}"
+           data-placeholder="Notes, quotes and page numbers from this source…"></div>
+    </div>`).join("");
+  state.refs.forEach(r=>{
+    const box=document.querySelector(`.srcnote[data-id="${r.id}"]`);
+    const save=e=>{r.notes=getItems(box);box.classList.toggle("empty",!r.notes);changed(e)};
+    setItems(box,r.notes||"");
+    [...box.children].forEach(markItem);
+    box.addEventListener("beforeinput",e=>smartQuoteCE(e,box));
+    box.oninput=e=>{keepItems(box);const it=currentItem(box);if(it)markItem(it);save(e)};
+    box.onpaste=ev=>{ev.preventDefault();pasteItems(ev.clipboardData.getData("text/plain"));[...box.children].forEach(markItem);save()};
+    box.addEventListener("keydown",listKeydown);
+  });
+  document.querySelectorAll(".src-author").forEach(inp=>inp.oninput=e=>{
+    state.refs.find(r=>r.id===e.target.dataset.id).author=e.target.value;changed(e)});
+  document.querySelectorAll(".src-year").forEach(inp=>inp.oninput=e=>{
+    state.refs.find(r=>r.id===e.target.dataset.id).year=e.target.value;changed(e)});
+  document.querySelectorAll(".src-html").forEach(box=>{
+    box.oninput=e=>{
+      const el=e.currentTarget;
+      const r=state.refs.find(x=>x.id===el.dataset.id);
+      r.refHtml=cleanRef(el);
+      // The key is what finds the citation in the draft, so it has to follow the
+      // reference. Changing a year to "2015a" and leaving the key on 2022 meant
+      // nothing matched and nothing said why.
+      const txt=toText(r.refHtml);
+      const yr=(txt.match(/\b(?:1[6-9]|20)\d\d[a-z]?\b/)||[])[0];
+      if(yr&&yr!==r.year&&(!r.year||txt.indexOf(r.year)<0))r.year=yr;
+      // The author half of the key has to follow the reference too. Retyping a
+      // reference onto a different source left the old surname behind, so the
+      // checks kept naming an author who was no longer in the list. Author-date
+      // references open with the surname or the organisation, up to the first
+      // comma or full stop.
+      const au=((txt.match(/^\s*([^,.(]{2,})/)||[])[1]||"").trim();
+      if(au&&au!==r.author&&(!r.author||txt.indexOf(r.author)<0))r.author=au;
+      changed(e);
+    };
+    box.onpaste=ev=>{
+      // Italics the copy already carries (a library database, Word) are kept and
+      // nothing else; plain text gets them from the style (static/refitalic.js)
+      ev.preventDefault();
+      const kept=italicsOnly(ev.clipboardData.getData("text/html"));
+      document.execCommand("insertHTML",false,
+        kept||refItalic.autoItalic(ev.clipboardData.getData("text/plain"),isAPA()));
+    };
+  });
+  document.querySelectorAll(".src-file").forEach(inp=>inp.onchange=e=>{
+    const r=state.refs.find(x=>x.id===e.target.dataset.id),v=e.target.value;
+    r.folder=v.indexOf("folder:")===0;
+    r.file=r.folder?v.slice(7):v;
+    r.picking=false;
+    renderSrcNotes();changed(e)});
+  document.querySelectorAll(".src-change").forEach(btn=>btn.onclick=e=>{
+    state.refs.find(x=>x.id===e.currentTarget.dataset.id).picking=true;renderSrcNotes();});
+  document.querySelectorAll(".src-unsure").forEach(btn=>btn.onclick=e=>{
+    e.preventDefault();e.stopPropagation();
+    state.refs.find(x=>x.id===e.currentTarget.dataset.id).unsure=false;
+    renderSrcNotes();changed();
+  });
+  document.querySelectorAll(".src-copy").forEach(btn=>btn.onclick=async e=>{
+    const el=e.currentTarget,r=state.refs.find(x=>x.id===el.dataset.id);
+    const html=r.refHtml||"";if(!html)return;
+    const text=toText(html);
+    try{await navigator.clipboard.write([new ClipboardItem({
+      "text/html":new Blob([html],{type:"text/html"}),
+      "text/plain":new Blob([text],{type:"text/plain"})})])}
+    catch(err){try{await navigator.clipboard.writeText(text)}catch(e2){return}}
+    const was=el.textContent;el.textContent="✓";
+    setTimeout(()=>{el.textContent=was},1200);
+  });
+  document.querySelectorAll(".src-editkey").forEach(btn=>btn.onclick=e=>{
+    const r=state.refs.find(x=>x.id===e.currentTarget.dataset.id);
+    r.editKey=true;renderSrcNotes();
+    document.querySelector(`.src-author[data-id="${r.id}"]`).focus();
+  });
+  document.querySelectorAll(".src-fold").forEach(btn=>btn.onclick=e=>{
+    const r=state.refs.find(x=>x.id===e.currentTarget.dataset.id);
+    r.open=!r.open;renderSrcNotes();changed();
+  });
+  document.querySelectorAll(".src-del").forEach(btn=>btn.onclick=()=>{
+    const id=btn.dataset.id;
+    if(!confirm("Remove this source and its notes?"))return;
+    state.refs=state.refs.filter(r=>r.id!==id);renderSrcNotes();changed();
+  });
+  paintSrcUse();
+}
+function focusSrc(id){
+  const el=document.querySelector(`.src-html[data-id="${id}"]`);
+  if(el)el.focus();
+}
+$("addSrcBtn").onclick=()=>{
+  const r={id:uid(),author:"",year:"",refHtml:"",file:"",folder:false,notes:"",open:false};
+  state.refs.push(r);renderSrcNotes();changed();
+  focusSrc(r.id);
+};
+
+// -- the week's own folder -----------------------------------------------------
+// The readings already sit in the course folder, so rather than uploading copies
+// the sources point straight at them. Claude reads each PDF's first page and
+// writes the reference; anything it was unsure about is flagged for checking.
+async function loadFolder(){
+  try{
+    const r=await fetch(withCourse(`/api/week/${week}/folder`));
+    const j=await r.json();
+    folderPdfs=j.files||[];
+  }catch(e){folderPdfs=[]}
+}
+const sameFile=(a,b)=>String(a||"").toLowerCase().replace(/\.pdf$/,"")
+  .replace(/[^a-z0-9]+/g," ").trim()===String(b||"").toLowerCase().replace(/\.pdf$/,"")
+  .replace(/[^a-z0-9]+/g," ").trim();
+$("scanBtn").onclick=async()=>{
+  const btn=$("scanBtn"),msg=$("scanMsg");
+  btn.disabled=true;msg.textContent="Reading this week's PDFs… (about 20s)";
+  try{
+    await loadFolder();
+    const r=await fetch(withCourse(`/api/week/${week}/scan`),{method:"POST",
+      headers:{"content-type":"application/json"},body:JSON.stringify({})});
+    const j=await r.json();
+    if(j.error){msg.textContent=j.error;btn.disabled=false;return}
+    let added=0,updated=0;
+    (j.sources||[]).forEach(s=>{
+      // an entry for this reading already there (however its file was named)
+      // gets filled in and repointed at the folder copy
+      const have=state.refs.find(x=>sameFile(x.file,s.file));
+      if(have){
+        if(!have.author)have.author=s.author||"";
+        if(!have.year)have.year=s.year||"";
+        if(!have.refHtml)have.refHtml=tidyRef(s.reference||"");
+        if(!have.title)have.title=s.title||"";
+        have.file=s.file;have.folder=true;have.unsure=!!s.unsure;
+        updated++;return;
+      }
+      state.refs.push({id:uid(),author:s.author||"",year:s.year||"",title:s.title||"",
+        refHtml:tidyRef(s.reference||""),
+        file:s.file,folder:true,notes:"",open:false,unsure:!!s.unsure});
+      added++;
+    });
+    const unsure=(j.sources||[]).filter(s=>s.unsure).length;
+    renderSrcNotes();changed();
+    msg.textContent=[added&&`${added} added`,updated&&`${updated} updated`].filter(Boolean).join(", ")+
+      (unsure?` · ${unsure} to double-check`:"");
+  }catch(e){msg.textContent="Scan failed: "+e}
+  btn.disabled=false;
+};
+
+// one dropped PDF, read the same way the week scan reads them, so the new
+// source arrives with its author, year and Chicago reference already written
+async function scanOne(src){
+  const msg=$("scanMsg");
+  msg.textContent="Reading "+src.file+"…";
+  try{
+    await loadFolder();
+    const r=await fetch(withCourse(`/api/week/${week}/scan`),{method:"POST",
+      headers:{"content-type":"application/json"},body:JSON.stringify({files:[src.file],rename:true})});
+    const j=await r.json();
+    const s=(j.sources||[])[0];
+    if(!s){msg.textContent=j.error||("Could not read "+src.file+" - write its citation yourself.");return}
+    src.file=s.file;           // renamed to its title on the way in
+    src.author=s.author||"";src.year=s.year||"";src.title=s.title||"";
+    src.refHtml=tidyRef(s.reference||"");
+    src.unsure=!!s.unsure;
+    renderSrcNotes();changed();
+    msg.textContent=s.unsure?"Added - check the reference, some of it was guessed.":"Added.";
+  }catch(e){msg.textContent="Could not read that PDF: "+(e&&e.message||e)}
+}
+
+// saved to the course when the box loses focus; the drafts repaint so the tint shows
+$("italicTerms").addEventListener("change",async e=>{
+  italicTerms=e.target.value.split("\n").map(s=>s.trim()).filter(Boolean);
+  render();
+  try{
+    const r=await fetch(withCourse("/api/course/italic_terms"),{method:"POST",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify({terms:italicTerms})});
+    if(!r.ok)throw 0;
+  }catch(err){setStatus("Could not save the italic list","bad")}
+});
+$("openSrcDir").addEventListener("click",async e=>{
+  e.preventDefault();
+  const r=await fetch(withCourse(`/api/week/${week}/folder/open`),{method:"POST"});
+  if(!r.ok)$("scanMsg").textContent="no folder for this week";
+});
+// drop a PDF onto the sources card: upload it, then start a new source linked to it
+(function(){
+  const veil=$("srcVeil");let depth=0;
+  const isFiles=e=>e.dataTransfer&&[...e.dataTransfer.types].indexOf("Files")>=0;
+  // A PDF dropped anywhere on the page becomes a source. Without this the
+  // browser takes over any drop that misses the card and just opens the file,
+  // which looks like nothing happened.
+  ["dragenter","dragover"].forEach(ev=>document.addEventListener(ev,e=>{
+    if(!isFiles(e))return;                       // text drags behave normally
+    e.preventDefault();
+    if(ev==="dragenter")depth++;
+    veil.hidden=false;
+    $("srcCard").scrollIntoView({block:"nearest"});
+  }));
+  document.addEventListener("dragleave",e=>{
+    if(!isFiles(e))return;
+    depth=Math.max(0,depth-1);if(!depth)veil.hidden=true;
+  });
+  document.addEventListener("drop",e=>{
+    if(!isFiles(e))return;
+    e.preventDefault();depth=0;veil.hidden=true;
+    const files=[...(e.dataTransfer.files||[])],pdfs=files.filter(f=>/\.pdf$/i.test(f.name));
+    if(!pdfs.length){if(files.length)alert("Only PDFs can be dropped in.");return}
+    next(pdfs,0);
+  });
+  async function next(list,i){
+    if(i>=list.length)return;
+    const f=list[i],body=new FormData();body.append("file",f,f.name);
+    try{
+      const r=await fetch(withCourse(`/api/week/${week}/assignment/${aid}/materials?to=sources`),{method:"POST",body});
+      const d=await r.json();
+      if(d.error){alert(f.name+": "+d.error)}
+      else if(d.duplicate&&state.refs.some(x=>sameFile(x.file,d.file))){
+        // already in the folder and already listed - show it rather than add it twice
+        focusSrc(state.refs.find(x=>sameFile(x.file,d.file)).id);
+        $("scanMsg").textContent="Already added: "+d.file;
+      }else{
+        // it now sits in the week's Sources folder, so it is linked the same way
+        // as anything the week scan found there
+        const src={id:uid(),author:"",year:"",refHtml:"",file:d.file,folder:!!d.folder,notes:"",open:false};
+        state.refs.push(src);renderSrcNotes();changed();
+        if(!i)focusSrc(src.id);
+        await scanOne(src);
+      }
+    }catch(e){alert(f.name+": upload failed - "+(e&&e.message||e))}
+    next(list,i+1);
+  }
+})();
+
+// -- right-click thesaurus ----------------------------------------------------
+// The wordlist is the MyThes/WordNet data that ships beside this page, so this
+// works offline and no draft text ever leaves the machine. It loads once, on
+// the first right-click. Shift+right-click still gets Chrome's own menu, which
+// is where the spellcheck suggestions live.
+let thesData=null,thesLoading=null,thesTarget=null;
+function loadThes(){
+  if(thesData)return Promise.resolve(thesData);
+  if(!thesLoading)thesLoading=fetch("/starscream/static/thesaurus.json").then(r=>r.json())
+    .then(j=>{thesData=j;return j}).catch(()=>{thesData={};return thesData});
+  return thesLoading;
+}
+function hideThes(){$("thes").classList.remove("open");thesTarget=null}
+// The wordlist is keyed on base forms, so "agencies" or "created" would miss.
+// Strip the ending, look the base up, then put the same ending back on each
+// synonym so it still fits the sentence.
+const VOWEL=/[aeiou]/;
+const dbl=w=>w.length>3&&w[w.length-1]===w[w.length-2]&&!VOWEL.test(w[w.length-1]);
+function baseForms(w){
+  const out=[];
+  const add=(b,infl)=>{if(b&&b.length>2)out.push({base:b,infl:infl})};
+  if(/ies$/.test(w)){add(w.slice(0,-3)+"y","s")}
+  if(/(ses|xes|zes|ches|shes)$/.test(w)){add(w.slice(0,-2),"s")}
+  if(/s$/.test(w)&&!/ss$/.test(w)){add(w.slice(0,-1),"s")}
+  if(/ied$/.test(w)){add(w.slice(0,-3)+"y","ed")}
+  if(/ed$/.test(w)){add(w.slice(0,-2),"ed");add(w.slice(0,-1),"ed");
+    if(dbl(w.slice(0,-2)))add(w.slice(0,-3),"ed")}
+  if(/ing$/.test(w)){const s=w.slice(0,-3);add(s,"ing");add(s+"e","ing");
+    if(dbl(s))add(s.slice(0,-1),"ing")}
+  if(/ly$/.test(w)){add(w.slice(0,-2),"ly");add(w.slice(0,-2)+"e","ly")}
+  if(/(er|est)$/.test(w)){const s=w.replace(/(er|est)$/,"");add(s,"");add(s+"e","")}
+  return out;
+}
+// regular rules would give "maked" and "taked", so the common irregulars are listed
+const IRREG={make:["made","made","making"],take:["took","taken","taking"],go:["went","gone","going"],
+  see:["saw","seen","seeing"],give:["gave","given","giving"],come:["came","come","coming"],
+  find:["found","found","finding"],hold:["held","held","holding"],bring:["brought","brought","bringing"],
+  think:["thought","thought","thinking"],write:["wrote","written","writing"],speak:["spoke","spoken","speaking"],
+  begin:["began","begun","beginning"],break:["broke","broken","breaking"],choose:["chose","chosen","choosing"],
+  draw:["drew","drawn","drawing"],drive:["drove","driven","driving"],eat:["ate","eaten","eating"],
+  fall:["fell","fallen","falling"],feel:["felt","felt","feeling"],get:["got","gotten","getting"],
+  grow:["grew","grown","growing"],keep:["kept","kept","keeping"],know:["knew","known","knowing"],
+  lead:["led","led","leading"],leave:["left","left","leaving"],lose:["lost","lost","losing"],
+  mean:["meant","meant","meaning"],meet:["met","met","meeting"],put:["put","put","putting"],
+  run:["ran","run","running"],say:["said","said","saying"],sell:["sold","sold","selling"],
+  send:["sent","sent","sending"],set:["set","set","setting"],show:["showed","shown","showing"],
+  stand:["stood","stood","standing"],teach:["taught","taught","teaching"],tell:["told","told","telling"],
+  win:["won","won","winning"],build:["built","built","building"],buy:["bought","bought","buying"],
+  catch:["caught","caught","catching"],cut:["cut","cut","cutting"],deal:["dealt","dealt","dealing"],
+  do:["did","done","doing"],have:["had","had","having"],hear:["heard","heard","hearing"],
+  read:["read","read","reading"],rise:["rose","risen","rising"],seek:["sought","sought","seeking"],
+  spend:["spent","spent","spending"],understand:["understood","understood","understanding"]};
+function inflect(word,how){
+  if(!how)return word;
+  const w=word;
+  const irr=IRREG[w];
+  if(irr){if(how==="ed")return irr[0];if(how==="ing")return irr[2]}
+  if(how==="s"){
+    if(/[^aeiou]y$/.test(w))return w.slice(0,-1)+"ies";
+    if(/(s|x|z|ch|sh)$/.test(w))return w+"es";
+    return w+"s";
+  }
+  if(how==="ed"){
+    if(/e$/.test(w))return w+"d";
+    if(/[^aeiou]y$/.test(w))return w.slice(0,-1)+"ied";
+    if(dbl("x"+w))return w+w[w.length-1]+"ed";
+    return w+"ed";
+  }
+  if(how==="ing"){
+    if(/e$/.test(w)&&!/ee$/.test(w))return w.slice(0,-1)+"ing";
+    return w+"ing";
+  }
+  if(how==="ly"){
+    if(/le$/.test(w))return w.slice(0,-1)+"y";
+    if(/[^aeiou]y$/.test(w))return w.slice(0,-1)+"ily";
+    return w+"ly";
+  }
+  return w;
+}
+// exact match first, then the base forms, re-inflected to match what was typed
+function lookupThes(d,key){
+  if(d[key])return d[key];
+  for(const {base,infl} of baseForms(key)){
+    const hit=d[base];
+    if(!hit)continue;
+    // only inflect the senses the ending can belong to - "showed" is a verb, so
+    // the noun sense ("appearance") must not come back as "appearanced"
+    const OK={s:["n","v"],ed:["v"],ing:["v"],ly:["adj"],"":["adj"]};
+    const keep=OK[infl]||["n","v","adj","adv"];
+    const out={};
+    Object.keys(hit).forEach(pos=>{
+      if(keep.indexOf(pos)<0)return;
+      const list=hit[pos].split("|")
+        .map(s=>s.indexOf(" ")<0?inflect(s,infl):s)   // leave phrases alone
+        .filter((s,i,a)=>a.indexOf(s)===i);
+      if(list.length)out[infl==="ly"?"adv":pos]=list.join("|");
+    });
+    if(Object.keys(out).length)return out;
+  }
+  return null;
+}
+// the word the caret sits in, and where it starts/ends
+function wordAt(v,pos){
+  const ok=c=>/[A-Za-z'’-]/.test(c);
+  let s=pos,e=pos;
+  while(s>0&&ok(v[s-1]))s--;
+  while(e<v.length&&ok(v[e]))e++;
+  return {word:v.slice(s,e),start:s,end:e};
+}
+function sameCase(src,rep){
+  if(src&&src===src.toUpperCase()&&src.length>1)return rep.toUpperCase();
+  if(src&&/^[A-Z]/.test(src))return rep.charAt(0).toUpperCase()+rep.slice(1);
+  return rep;
+}
+function showThes(ta,x,y){
+  const box=$("thes");
+  const v=ta.value;
+  let {word,start,end}=wordAt(v,ta.selectionStart);
+  // a right-click on a selection looks up what is selected
+  if(ta.selectionEnd>ta.selectionStart){
+    start=ta.selectionStart;end=ta.selectionEnd;word=v.slice(start,end).trim();
+  }
+  const key=(word||"").toLowerCase().replace(/[’]/g,"'");
+  box.style.left=Math.min(x,innerWidth-330)+"px";
+  box.style.top=Math.min(y,innerHeight-60)+"px";
+  box.classList.add("open");
+  if(!key){box.innerHTML='<div class="th-none">No word here</div>';return}
+  box.innerHTML='<div class="th-h">'+esc(word)+'</div><div class="th-none">Looking…</div>';
+  const paint=groups=>{
+    if(!box.classList.contains("open"))return;
+    if(!groups.length){box.innerHTML='<div class="th-h">'+esc(word)+'</div><div class="th-none">No synonyms</div>';return}
+    let html='<div class="th-h">'+esc(word)+'</div>';
+    groups.forEach(g=>{
+      if(g.sense)html+='<div class="th-h">'+esc(g.sense)+'</div>';
+      g.syns.forEach(s=>{html+='<div class="th-w" data-s="'+esc(s)+'">'+esc(s)+'</div>'});
+    });
+    box.innerHTML=html;
+    thesTarget={ta,start,end,word};
+  };
+  fetch("/api/thesaurus?word="+encodeURIComponent(key))
+    .then(r=>r.ok?r.json():Promise.reject())
+    .then(j=>{
+      // Word repeats the sense word as the first synonym, and the word you
+      // right-clicked is no use as a suggestion - drop both
+      const groups=(j.meanings||[]).map(m=>({sense:m.sense,
+        syns:m.syns.filter(s=>{const l=s.toLowerCase();
+          return l!==key&&l!==String(m.sense||"").toLowerCase()})}))
+        .filter(g=>g.syns.length);
+      if(!groups.length)throw 0;
+      paint(groups);
+    })
+    .catch(()=>loadThes().then(d=>{           // Word unavailable: use the bundled list
+      const hit=lookupThes(d,key);
+      const LABEL={n:"noun",v:"verb",adj:"adjective",adv:"adverb"};
+      paint(hit?Object.keys(hit).map(pos=>({sense:LABEL[pos]||"",syns:hit[pos].split("|")})):[]);
+    }));
+}
+$("thes").addEventListener("mousedown",e=>{
+  const hit=e.target.closest(".th-w");if(!hit||!thesTarget)return;
+  e.preventDefault();
+  const {ta,start,end,word}=thesTarget;
+  ta.focus();
+  ta.setSelectionRange(start,end);
+  // insertText so Ctrl+Z takes the swap back out, as everywhere else here
+  document.execCommand("insertText",false,sameCase(word,hit.dataset.s));
+  hideThes();
+  const el=ta.closest(".para");
+  if(el){state.paragraphs[+el.dataset.i].draft=ta.value;changed()}
+});
+document.addEventListener("contextmenu",e=>{
+  const ta=e.target.closest&&e.target.closest(".draft");
+  if(!ta||e.shiftKey){hideThes();return}      // Shift+right-click = Chrome's own menu
+  e.preventDefault();
+  // Chrome moves the caret to the click before the menu would open; read it after
+  setTimeout(()=>showThes(ta,e.clientX,e.clientY),0);
+});
+document.addEventListener("mousedown",e=>{if(!e.target.closest("#thes"))hideThes()});
+document.addEventListener("keydown",e=>{if(e.key==="Escape")hideThes()});
+window.addEventListener("blur",hideThes);
+
+// -- load / fill ---------------------------------------------------------------
+function fill(){
+  $("subject").value=state.subject;
+  // renderManual was only ever called when a check was added or removed, so
+  // saved checks did not come back on a reload
+  applySplit();applyFont();renderParas();renderSrcNotes();renderManual();
+  $("instrText").innerHTML=state.instructionsHtml||"";paintInstr();
+}
+// A requirement that needs reading rather than counting becomes a manual check.
+// They carry a stable id off their own text so re-opening the week does not
+// duplicate them and whatever you have already ticked stays ticked. Requirements
+// that have since been dropped take their checkbox with them.
+function mergeReqChecks(){
+  const want=state.reqChecks.filter(it=>!isCountable(it))
+    .map(it=>({id:"req:"+normText(it.text).replace(/[^a-z0-9]+/g,"-").slice(0,60),text:it.text}))
+    // the id is built from the requirement's own words, so rewording it in the
+    // syllabus gives a new id and the check comes back, which is what you want
+    .filter(w=>state.dismissedReqs.indexOf(w.id)<0);
+  const mine=state.checks.filter(c=>!/^req:/.test(c.id));
+  const kept=want.map(w=>{
+    const had=state.checks.find(c=>c.id===w.id);
+    return {id:w.id,text:w.text,done:!!(had&&had.done)};
+  });
+  state.checks=kept.concat(mine);
+}
+function load(d){
+  const disc=d.discuss||{};
+  const paras=Array.isArray(disc.paragraphs)&&disc.paragraphs.length?disc.paragraphs:DEFAULT_PARAS();
+  state={
+    subject:disc.subject||"",
+    paragraphs:paras.map(p=>({label:p.label||"",notes:p.notes||"",draft:p.draft||"",collapsed:!!p.collapsed,level:hLevel(p)})),
+    refs:(disc.refs||[]).map(r=>({id:r.id||uid(),author:r.author||"",year:r.year||"",title:r.title||"",refHtml:tidyRef(r.refHtml||""),file:r.file||"",folder:!!r.folder,notes:r.notes||"",open:false,unsure:!!r.unsure,picking:false,editKey:false})),
+    checks:(disc.checks||[]).map(c=>({id:c.id||uid(),text:c.text||"",done:!!c.done})),
+    ideasW:(+disc.ideasW>=200?+disc.ideasW:420),draftW:(+disc.draftW>=300?+disc.draftW:830),
+    instructions:d.requirements_text||"",instructionsHtml:d.requirements_html||(d.requirements_text?plainToHtml(d.requirements_text):""),
+    font:Object.assign({},DEFAULT_FONT,disc.font||{}),
+    citeStyle:disc.citeStyle||"",
+    dismissedCites:Array.isArray(disc.dismissedCites)?disc.dismissedCites:[],
+    dismissedReqs:Array.isArray(disc.dismissedReqs)?disc.dismissedReqs:[],
+    reqChecks:normReq(d.checklist)
+  };
+  // disc is in scope here, unlike in init where this first went
+  fontPinned=!!disc.font&&!sameFont(disc.font,DEFAULT_FONT);
+  mergeReqChecks();
+  const titlesFixed=fixExistingTitles();
+  materials=d.materials||[];
+  fill();
+  // save only if it actually changed something, so merely opening an
+  // assignment never rewrites its file
+  if(titlesFixed)changed();
+  // the time of the last save is kept with the work, so a refresh shows when it
+  // was really last written rather than starting blank
+  if(disc.updated)markSaved(new Date(disc.updated));
+}
+
+$("subject").oninput=e=>{state.subject=e.target.value;changed(e)};
+// the subject is prose like any other field, so it gets the same
+// autocorrect/caps pass the paragraph drafts get
+$("subject").addEventListener("input",e=>{smartQuote(e,e.target);autoCap(e,e.target)});
+$("copyRefs").onclick=async()=>{
+  const c=citedRefs();if(!c.length)return;
+  const html=`<p style="font-weight:bold;text-align:center">References</p>`+c.map(r=>`<p style="padding-left:.5in;text-indent:-.5in">${refOut(r)}</p>`).join("");
+  const text="References\n"+c.map(r=>toText(refOut(r))).join("\n");
+  try{await navigator.clipboard.write([new ClipboardItem({"text/html":new Blob([html],{type:"text/html"}),"text/plain":new Blob([text],{type:"text/plain"})})])}
+  catch(e){await navigator.clipboard.writeText(text)}
+  $("copyRefs").textContent="Copied ✓";setTimeout(()=>$("copyRefs").textContent="Copy references",1500);
+};
+
+function postParas(){return state.paragraphs.map(p=>p.draft.trim()).filter(Boolean)}
+// each hard return starts a new paragraph, as it would in Word
+const NL=String.fromCharCode(10);
+function splitBlocks(text){return (text||"").split(NL).map(s=>s.trim()).filter(Boolean)}
+function postBlocks(){return splitBlocks(postParas().join(NL))}
+// paragraphs carry the assignment's whole format so they land in Word already
+// set: font, size, line spacing and indent. Word reads line-height as paragraph
+// spacing only as a percentage - a bare 2 is ignored, 200% becomes double.
+function wordLh(lh){
+  const v=(lh||"").trim();
+  if(!v)return "";
+  if(/[a-z%]/i.test(v))return v;
+  const n=parseFloat(v);
+  return n?Math.round(n*100)+"%":"";
+}
+// "12" typed into the Format box is not valid CSS - font-size:12 is dropped and
+// Word then pastes at its own default, which is how a 12pt paper arrived as 9pt
+function wordSize(s){
+  const v=(s||"").trim();
+  if(!v)return "";
+  return /^[0-9.]+$/.test(v)?v+"pt":v;
+}
+function pStyle(extra){
+  const f=outFont(),out=["margin:0"];
+  if(f.family)out.push("font-family:"+f.family);
+  const sz=wordSize(f.size);
+  if(sz)out.push("font-size:"+sz);
+  const lh=wordLh(f.lh);
+  if(lh)out.push("line-height:"+lh);
+  return esc(out.concat(extra||[]).join(";"));
+}
+function blocksHtml(blocks,brk,lead){
+  const ind="text-indent:"+(outFont().indent||"0");
+  const st=pStyle([ind]),first=pStyle([ind,"page-break-before:always"]);
+  const body=(t,i)=>(lead&&!i?lead+" ":"")+styleTitles(esc(t));
+  return blocks.map((t,i)=>brk&&!i?`<p class="brk" style="${first}">${body(t,i)}</p>`
+                                  :`<p style="${st}">${body(t,i)}</p>`).join("");
+}
+// copy one paragraph on its own, rich text first so Word keeps the indent
+async function copyPara(p,btn){
+  const text=(p.draft||"").trim();if(!text)return;
+  const html=blocksHtml(splitBlocks(text));
+  try{await navigator.clipboard.write([new ClipboardItem({
+    "text/html":new Blob([html],{type:"text/html"}),
+    "text/plain":new Blob([text],{type:"text/plain"})})])}
+  catch(e){try{await navigator.clipboard.writeText(text)}catch(err){return}}
+  const was=btn.textContent;btn.textContent="✓";
+  setTimeout(()=>{btn.textContent=was},1200);
+}
+// each drafted paragraph goes out under its own name, centred and bold, the way
+// section headings sit in the posted version
+function postSections(){
+  const keep=wantsHeadings();
+  const out=state.paragraphs.filter(p=>(p.draft||"").trim())
+    .map(p=>{const lv=keep?hLevel(p):0,label=lv?titleCase((p.label||"").trim()):"";
+      return {label,level:label?lv:0,blocks:splitBlocks(p.draft)}});
+  // a heading shared by several paragraphs is printed once, over the first of them
+  const seen=new Set();
+  out.forEach(s=>{const k=s.label.toLowerCase();if(seen.has(k)){s.label="";s.level=0}else if(k)seen.add(k)});
+  // an APA paper opens page 2 with its own title, not an "Introduction" heading
+  if(keep&&isAPA()&&out.length&&state.subject.trim()){out[0].label=state.subject.trim();out[0].level=1}
+  return out;
+}
+// APA headings are Title Case: a label typed in capitals ("EARLY
+// CONCEPTUALIZATIONS") is recased; minor words of three letters or fewer stay lower
+function titleCase(s){
+  if(!isAPA()||!s||s!==s.toUpperCase()||!/[A-Z]/.test(s))return s;
+  return s.toLowerCase().split(" ").map((w,i)=>
+    i&&w.length<=3&&/^(a|an|the|and|but|or|for|nor|on|at|to|by|of|in|up|as|via)$/.test(w)
+      ?w:w.replace(/(^|[-–(])(\p{L})/gu,(m,a,b)=>a+b.toUpperCase())).join(" ");
+}
+// brk starts the References on a fresh page once it lands in Word
+// Word ignores page-break-before on a pasted paragraph; it honours its own
+// line-break character. Both are emitted - the CSS for browsers and printing,
+// the mso break for the paste that actually gets submitted.
+const WORD_BREAK='<br clear="all" style="mso-special-character:line-break;page-break-before:always">';
+// A section's heading level, 0 for none. Papers saved before levels existed
+// had a "show section title" tick, which reads as level 1.
+function hLevel(p){const n=+p.level;return p.level!=null&&Number.isInteger(n)&&n>=0&&n<=5?n:(p.showTitle?1:0)}
+// How each level is set in the paper's style (APA 7 or Turabian 9).
+// run: the heading starts the paragraph's first line, ending in a period.
+const HEAD_FMT={
+  apa:{1:{align:"center",b:1},2:{align:"left",b:1},3:{align:"left",b:1,i:1},
+       4:{run:1,b:1},5:{run:1,b:1,i:1}},
+  turabian:{1:{align:"center",b:1},2:{align:"center"},3:{align:"left",b:1},
+            4:{align:"left"},5:{run:1,b:1}}};
+const headFmt=lv=>HEAD_FMT[isAPA()?"apa":"turabian"][lv]||HEAD_FMT.apa[1];
+function levelTip(lv){
+  if(!lv)return "Heading level: none";
+  const f=headFmt(lv);
+  return `Heading level ${lv} (${isAPA()?"APA":"Turabian"}): `+(f.run?"run into the paragraph":f.align==="center"?"centered":"flush left")+
+    (f.b&&f.i?", bold italic":f.b?", bold":f.i?", italic":", plain");
+}
+// the heading's own text, bold/italic as its level wants
+function headInner(text,lv){
+  const f=headFmt(lv);let h=esc(text);
+  if(f.run&&!/[.?!:]$/.test(text))h+=".";
+  if(f.i)h=`<i>${h}</i>`;
+  if(f.b)h=`<b>${h}</b>`;
+  return h;
+}
+function headingHtml(text,brk,lv){
+  // the break element does the work in Word; leaving page-break-before on the
+  // paragraph as well made Word break twice
+  const f=headFmt(lv||1);
+  const st=pStyle(["text-align:"+f.align,"text-indent:0"]);
+  return (brk?WORD_BREAK:"")+`<p class="${brk?"brk":""}" style="${st}">${headInner(text,lv||1)}</p>`;
+}
+// the cover sheet, centred on its own page ahead of the post
+// The cover sheet is per course - each one wants different wording - so it is
+// held in course.json. {title} is this assignment's subject line and {date} the
+// day it is handed in; a blank entry is a spacer line.
+const COVER_FALLBACK=["{title}","Submitted to Professor James Hess","of",
+  "American Public University System","by","David Most",
+  "In Partial Fulfillment of the","Requirement for INTL 501 D001 Summer 2026",
+  "{month}","American Public University System","Charles Town, WV"];
+// the cover is dated the day it is due - the last day of its week - not today
+let dueDate="";
+const dueDay=()=>dueDate?new Date(dueDate+"T12:00:00"):new Date();
+const submitMonth=()=>dueDay().toLocaleDateString("en-US",{month:"long",year:"numeric"});
+const submitDate=()=>dueDay().toLocaleDateString("en-US",
+  {month:"long",day:"numeric",year:"numeric"});
+let coverTemplate=null;
+function coverLines(){
+  const tpl=(coverTemplate&&coverTemplate.length)?coverTemplate:COVER_FALLBACK;
+  return tpl.map(line=>String(line)
+    // the cover's style line follows a style picked in the launcher
+    .replace(/^(APA\b.*|Chicago\b.*)$/,m=>state.citeStyle?(isAPA()?"APA 7":"Chicago"):m)
+    .replace(/\{title\}/g,state.subject.trim())
+    .replace(/\{month\}/g,submitMonth())
+    .replace(/\{date\}/g,submitDate()));
+}
+function coverHtml(){
+  const st=pStyle(["text-align:center","text-indent:0"]),bold=pStyle(["text-align:center","text-indent:0","font-weight:bold"]);
+  const tpl=(coverTemplate&&coverTemplate.length)?coverTemplate:COVER_FALLBACK;
+  // APA bolds the title on the cover page
+  return coverLines().map((t,i)=>`<p style="${isAPA()&&/\{title\}/.test(tpl[i])?bold:st}">${t?esc(t):"&nbsp;"}</p>`).join("");
+}
+// Every paragraph carries margin:0 so Word honours the assignment's own line
+// spacing. That leaves a discussion post with no gap at all between paragraphs
+// once it is pasted into the board, so posts get a blank line between them.
+// A paper keeps the tight margins, where double spacing already does the work.
+const POST_GAP='<p style="margin:0"><br></p>';
+// the reference list is optional: some boards take it in a separate field, and
+// a draft pasted mid-write does not always want it
+const wantRefs=()=>{const b=$("incRefs");return !b||b.checked};
+const wantCover=()=>$("incCover").checked;
+function postHtml(cover){
+  const refs=wantRefs()?citedRefs():[];
+  const parts=postSections().map((s,i)=>
+    !s.label?blocksHtml(s.blocks,cover&&!i)
+    :headFmt(s.level).run?blocksHtml(s.blocks,cover&&!i,headInner(s.label,s.level))
+    :headingHtml(s.label,cover&&!i,s.level)+blocksHtml(s.blocks));
+  const body=parts.join(wantsHeadings()?"":POST_GAP);
+  const refsHtml=refs.length?headingHtml("References",true)+
+    refs.map(r=>`<p style="${pStyle(["padding-left:.5in","text-indent:-.5in"])}">${refOut(r)}</p>`).join(""):"";
+  // In a post the References heading would otherwise butt straight against
+  // the last paragraph. A paper does not need it - its heading already
+  // starts a fresh page in Word.
+  // the declaration goes last of all, after the reference list
+  const ai=wantsAiNote()
+    ?POST_GAP+`<p style="${pStyle([])}">${esc(aiText())}</p>`:"";
+  const beforeRefs="";   // the page break already separates them
+  return (cover?coverHtml():"")+body+beforeRefs+refsHtml+ai;
+}
+function postText(cover){
+  const refs=wantRefs()?citedRefs():[];
+  const body=postSections().map(s=>{
+    if(s.label&&headFmt(s.level).run){
+      const b=s.blocks.slice();b[0]=s.label+(/[.?!:]$/.test(s.label)?"":".")+" "+b[0];
+      return b.join(NL+NL);
+    }
+    return [s.label,s.blocks.join(NL+NL)].filter(Boolean).join(NL)}).join(NL+NL);
+  const refsText=refs.length?"References"+NL+refs.map(r=>toText(refOut(r))).join(NL):"";
+  return [cover?coverLines().join(NL):"",body,refsText,wantsAiNote()?aiText():""]
+    .filter(Boolean).join(NL+NL);
+}
+function showPost(open){$("postOverlay").classList.toggle("open",open)}
+try{$("incRefs").checked=localStorage.getItem("incRefs")!=="0"}catch(e){}
+$("incRefs").addEventListener("change",e=>{
+  try{localStorage.setItem("incRefs",e.target.checked?"1":"0")}catch(err){}
+  $("postBody").innerHTML=postHtml(wantCover());
+});
+try{$("incCover").checked=localStorage.getItem("incCover")==="1"}catch(e){}
+$("incCover").addEventListener("change",e=>{
+  try{localStorage.setItem("incCover",e.target.checked?"1":"0")}catch(err){}
+  $("postBody").innerHTML=postHtml(wantCover());
+});
+$("citeSel").addEventListener("change",e=>{
+  state.citeStyle=e.target.value;changed();
+  $("postBody").innerHTML=postHtml(wantCover());
+});
+// the paper as a .docx in the week's folder, laid out like the submitted ones
+function docPayload(){
+  const tpl=(coverTemplate&&coverTemplate.length)?coverTemplate:COVER_FALLBACK;
+  const body=t=>styleTitles(esc(t));
+  return {
+    cover:coverLines().map((t,i)=>({html:esc(t),bold:isAPA()&&/\{title\}/.test(tpl[i])})),
+    // a run-in heading goes into its first paragraph; any other carries its
+    // own alignment, and its bold/italic in the html
+    sections:postSections().map(s=>{
+      const f=s.label?headFmt(s.level):null,blocks=s.blocks.map(body);
+      if(f&&f.run){blocks[0]=headInner(s.label,s.level)+" "+blocks[0];return {label:"",blocks}}
+      return {label:f?headInner(s.label,s.level):"",align:f?f.align:"center",bold:false,blocks};
+    }),
+    refs:(wantRefs()?citedRefs():[]).map(refOut),
+    closing:wantsAiNote()?esc(aiText()):""
+  };
+}
+$("postDocBtn").onclick=async()=>{
+  const btn=$("postDocBtn"),say=t=>{btn.textContent=t;setTimeout(()=>btn.textContent="Save Word doc",4000)};
+  const send=overwrite=>fetch(withCourse(`/api/week/${week}/worddoc`),{method:"POST",
+    headers:{"content-type":"application/json"},body:JSON.stringify(Object.assign(docPayload(),{overwrite}))});
+  btn.disabled=true;
+  try{
+    let r=await send(false),j=await r.json();
+    if(r.status===409){
+      if(!confirm(`${j.file} is already in the Week ${week} folder. Replace it?`))return;
+      r=await send(true);j=await r.json();
+    }
+    say(r.ok?"Saved "+j.file:(j.error||"Could not save"));
+  }catch(e){say("Could not save")}
+  finally{btn.disabled=false}
+};
+// the body's length as Word lays it out: cover and references counted apart.
+// Counted after every paste into a draft; the last count stays up (and is
+// remembered per assignment), next to the word count; the dashboard's too when embedded.
+const pagesKey=()=>"bb-pages-"+week+"-"+aid;
+function showPages(t){
+  pagesLast=t;$("pagesNow").textContent=t;
+  if(document.body.classList.contains("embedded"))window.parent.postMessage({type:"disc-pages",text:t},"*");
+}
+let pagesLast="",pagesBusy=false,pagesAgain=false,pagesTimer=null;
+$("pagesNow").onclick=countPages;
+function schedulePageCount(){clearTimeout(pagesTimer);pagesTimer=setTimeout(countPages,1500)}
+async function countPages(){
+  if(pagesBusy){pagesAgain=true;return}
+  pagesBusy=true;
+  const last=pagesLast;
+  showPages("Counting pages…");
+  let msg="Could not count";
+  try{
+    const r=await fetch(withCourse(`/api/week/${week}/pagecount`),{method:"POST",
+      headers:{"content-type":"application/json"},body:JSON.stringify(docPayload())});
+    const j=await r.json();
+    if(r.ok)msg=j.body+" pages";
+    else msg=j.error||msg;
+  }catch(e){}
+  pagesBusy=false;
+  if(msg==="Could not count"&&last&&last!=="Counting pages…")msg=last+" (recount failed)";
+  showPages(msg);
+  if(!/fail|could not/i.test(msg))try{localStorage.setItem(pagesKey(),msg)}catch(e){}
+  if(pagesAgain){pagesAgain=false;countPages()}
+}
+$("copyPostBtn").onclick=()=>{
+  $("citeSel").value=state.citeStyle||"";
+  $("citeSel").options[0].textContent="course style ("+(isApaName(citeStyle)?"APA 7":"Chicago")+")";
+  $("postBody").innerHTML=postHtml(wantCover());
+  $("postSubject").textContent=state.subject.trim()||"(no subject)";
+  showPost(true);
+};
+$("postClose").onclick=()=>showPost(false);
+$("postOverlay").addEventListener("mousedown",e=>{if(e.target.id==="postOverlay")showPost(false)});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("postOverlay").classList.contains("open"))showPost(false)});
+async function copyBits(btn,html,text,label){
+  try{await navigator.clipboard.write([new ClipboardItem({
+    "text/html":new Blob([html],{type:"text/html"}),
+    "text/plain":new Blob([text],{type:"text/plain"})})])}
+  catch(e){await navigator.clipboard.writeText(text)}
+  btn.textContent="Copied ✓";setTimeout(()=>{btn.textContent=label},1500);
+}
+// The Claude app keeps only plain text from a paste, so the italics vanish.
+// A picture keeps them: the same text as Copy post, black on white at page
+// width. The blob is handed over as a promise so the click still counts as
+// the user's gesture once the render finishes.
+$("postShotBtn").onclick=()=>{
+  const btn=$("postShotBtn"),label="Copy as image";
+  const page=document.createElement("div");
+  page.style.cssText="position:fixed;left:-10000px;top:0;width:6.5in;padding:48px;"+
+    "background:#fff;color:#000;white-space:pre-wrap";
+  page.innerHTML=postHtml(wantCover());
+  // body paragraphs take the first-line indent the preview gives them by CSS;
+  // headings (centred) and references (hanging) already set their own
+  page.querySelectorAll("p").forEach(p=>{
+    if(!p.style.textAlign&&!p.style.textIndent)p.style.textIndent=outFont().indent||"0"});
+  document.body.appendChild(page);
+  btn.textContent="Rendering…";
+  // a canvas cannot pass ~32k pixels, so a long paper is drawn at a lower scale
+  const scale=Math.min(2,30000/page.scrollHeight);
+  const png=html2canvas(page,{backgroundColor:"#fff",scale})
+    .then(c=>new Promise(res=>c.toBlob(res,"image/png")))
+    .finally(()=>page.remove());
+  navigator.clipboard.write([new ClipboardItem({"image/png":png})])
+    .then(()=>{btn.textContent="Copied ✓"},e=>{btn.textContent="Failed";console.error(e)})
+    .finally(()=>setTimeout(()=>{btn.textContent=label},1500));
+};
+$("postCopyBtn").onclick=()=>copyBits($("postCopyBtn"),postHtml(wantCover()),postText(wantCover()),"Copy post");
+$("postCopyCoverBtn").onclick=()=>copyBits($("postCopyCoverBtn"),coverHtml(),coverLines().join(NL),"Copy cover sheet");
+$("postSubject").onclick=async()=>{
+  const s=state.subject.trim();if(!s)return;
+  try{await navigator.clipboard.writeText(s)}catch(e){}
+  const prev=$("postSubject").textContent;
+  $("postSubject").textContent="Copied ✓";setTimeout(()=>{$("postSubject").textContent=prev},1200);
+};
+$("postSubject").addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();$("postSubject").click()}});
+
+// -- which week/assignment, and switching between them ------------------------
+async function loadPickers(){
+  const r=await fetch(withCourse("/api/weeks"));const d=await r.json();
+  if(!week)week=d.current;
+  $("pickWeek").innerHTML=d.weeks.map(w=>`<option value="${w.week}"${w.week===week?" selected":""}>${esc(w.label)}</option>`).join("");
+  const wk=d.weeks.find(w=>w.week===week)||d.weeks[0];
+  if(!aid&&wk)aid=(wk.assignments.find(a=>a.kind==="discussion")||wk.assignments[0]).id;
+  $("pickAid").innerHTML=(wk?wk.assignments:[]).map(a=>`<option value="${a.id}"${a.id===aid?" selected":""}>${esc(a.name)}</option>`).join("");
+}
+$("pickWeek").onchange=async()=>{
+  await save();
+  const n=+$("pickWeek").value;
+  const r=await fetch(withCourse("/api/weeks"));const d=await r.json();
+  const wk=d.weeks.find(w=>w.week===n);
+  const first=(wk.assignments.find(a=>a.kind==="discussion")||wk.assignments[0]).id;
+  location.href=`/starscream/static/discuss.html?week=${n}&aid=${first}`;
+};
+$("pickAid").onchange=async()=>{
+  await save();
+  location.href=`/starscream/static/discuss.html?week=${week}&aid=${$("pickAid").value}`;
+};
+
+async function refreshReqChecks(){
+  setStatus("Reading this week's requirements...","");
+  try{
+    const r=await fetch(withCourse(`/api/week/${week}/assignment/${aid}/wickets`),{method:"POST"});
+    const d=await r.json();
+    if(Array.isArray(d.checklist)){state.reqChecks=normReq(d.checklist);render()}
+    setStatus(d.eval_error||"Ready",d.eval_error?"bad":"ok");
+  }catch(e){setStatus("Could not read the requirements","bad")}
+}
+
+// -- init -----------------------------------------------------------------
+(async function init(){
+  await loadPickers();
+  await loadFolder();
+  try{const s=JSON.parse(localStorage.getItem("bb-ac-custom")||"null");if(s)acCustom={added:s.added||{},removed:s.removed||[],updated:s.updated||""}}catch(e){}
+  await acLoad();
+  try{
+    const r=await fetch(withCourse(`/api/week/${week}/assignment/${aid}`));
+    const d=await r.json();
+    if(d.error){setStatus("Could not load this assignment","bad");return}
+    assignKind=d.kind||"";
+    citeStyle=d.citation_style||"";
+    aiNote=d.ai_disclosure||"";
+    courseFormat=(d.draft_format&&Object.keys(d.draft_format).length)?d.draft_format:null;
+    coverTemplate=Array.isArray(d.cover_sheet)?d.cover_sheet:null;
+    italicTerms=Array.isArray(d.italic_terms)?d.italic_terms:[];
+    try{const pc=localStorage.getItem(pagesKey());if(pc)showPages(pc.replace(/ \+ .*$/,""))}catch(e){}
+    $("italicTerms").value=italicTerms.join("\n");
+    dueDate=d.due||"";
+    load(d);
+    setStatus("Ready","ok");
+    // the requirements changed since these were last read, so ask once and
+    // the checks below are current for the rest of the session
+    // paused: no Claude call just for opening a page
+    // if(d.wickets_stale&&(d.requirements_text||"").trim())refreshReqChecks();
+  }catch(e){
+    setStatus("Could not reach STARSCREAM's server","bad");
+    try{const s=JSON.parse(localStorage.getItem("bb-discuss-"+week+"-"+aid)||"null");if(s){state=s;fill()}}catch(err){}
+  }
+})();
+</script>
+</body>
+</html>
