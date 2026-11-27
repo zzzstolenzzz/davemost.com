@@ -40,7 +40,7 @@
       <input id="pw" type="password" placeholder="Password" autocomplete="current-password" required>
       <button type="submit">Open</button>
     </form>
-    <p class="dim" id="lockMsg">Your work is encrypted. Enter your password, then sign in with Google when asked.</p>
+    <p class="dim" id="lockMsg">Your work is encrypted. Enter your password to open it.</p>
   </section>
 
   <section id="listScreen" hidden>
@@ -58,16 +58,15 @@
   </section>
 </main>
 
-<script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
-// Google OAuth "Web application" client ID (not a secret). Origins: https://davemost.com, https://www.davemost.com
-const CLIENT_ID = '';
-const SCOPE = 'https://www.googleapis.com/auth/drive.file';
+// Storage: the davemost Worker (/starscream). It checks only a fingerprint of the password; the content is
+// encrypted here with a separate key from the same password, so the Worker never sees your writing.
+const WORKER = 'https://davemost.davemost.workers.dev/starscream';
 const IDLE_LOCK_MS = 20 * 60 * 1000;
 const $ = id => document.getElementById(id);
-let password = null, token = null, files = [], cur = null, dirty = false, saveT = null, idleT = null;
+let password = null, auth = null, files = [], cur = null, dirty = false, saveT = null, idleT = null;
 
-/* ---- crypto: PBKDF2-SHA256 -> AES-256-GCM, same as Starscream's webdrive.py ---- */
+/* ---- crypto: PBKDF2-SHA256 -> AES-256-GCM, same as Starscream's webcopy.py ---- */
 const b64d = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const b64e = u => btoa(String.fromCharCode(...u));
 async function keyFor(salt, iter) {
@@ -85,28 +84,22 @@ async function encrypt(obj) {
   return {v: 1, iter: 250000, salt: b64e(salt), iv: b64e(iv), ct: b64e(ct)};
 }
 
-/* ---- Google sign-in (token only, kept in memory) + Drive ---- */
-function getToken() {
-  return new Promise((ok, fail) => {
-    const tc = google.accounts.oauth2.initTokenClient({client_id: CLIENT_ID, scope: SCOPE,
-      callback: r => r.error ? fail(new Error(r.error)) : ok(r.access_token), error_callback: e => fail(new Error(e.type || 'sign-in cancelled'))});
-    tc.requestAccessToken({prompt: ''});
-  });
+/* ---- Worker storage ---- */
+async function authFor(pw) {
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('starscream-auth:' + pw)));
+  return [...h].map(b => b.toString(16).padStart(2, '0')).join('');
 }
-async function drive(url, opts = {}) {
-  const r = await fetch(url, {...opts, headers: {...(opts.headers || {}), Authorization: 'Bearer ' + token}});
-  if (r.status === 401) { token = await getToken(); return drive(url, opts); }
-  if (!r.ok) throw new Error('Google Drive: ' + r.status);
-  return r;
+async function call(op, extra = {}) {
+  const r = await fetch(WORKER, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({auth, op, ...extra})});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.error || 'HTTP ' + r.status); e.status = r.status; e.triesLeft = j.triesLeft; throw e; }
+  return j;
 }
 async function loadList() {
-  const q = encodeURIComponent("name contains 'Starscream ' and trashed=false");
-  const j = await (await drive(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime,appProperties)&orderBy=modifiedTime desc`)).json();
+  const j = await call('list');
   files = [];
-  for (const f of j.files || []) {
-    const box = await (await drive(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`)).json();
-    files.push({id: f.id, data: await decrypt(box)});   // throws on a wrong password
-  }
+  for (const it of j.items || []) files.push({id: it.key, data: await decrypt(it.box)});
+  files.sort((a, b) => String(b.data.edited_at || b.data.pushed_at).localeCompare(String(a.data.edited_at || a.data.pushed_at)));
 }
 
 /* ---- screens ---- */
@@ -114,7 +107,7 @@ function show(id) { for (const s of ['lockScreen', 'listScreen', 'editScreen']) 
 async function lock(msg) {
   if (dirty) await save();  // needs the password: save before forgetting it
   clearTimeout(idleT);
-  password = null; token = null; files = []; cur = null; $('editor').innerHTML = ''; $('reqs').innerHTML = ''; $('pw').value = '';
+  password = null; auth = null; files = []; cur = null; $('editor').innerHTML = ''; $('reqs').innerHTML = ''; $('pw').value = '';
   $('lockMsg').textContent = msg || 'Locked.'; show('lockScreen');
 }
 const when = iso => iso ? new Date(iso).toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}) : '';
@@ -145,8 +138,7 @@ async function save() {
   clearTimeout(saveT); dirty = false; $('status').textContent = 'Saving…'; $('saveBtn').disabled = true;
   const data = {...cur.data, transcript_html: $('editor').innerHTML, transcript: $('editor').innerText, edited_at: new Date().toISOString()};
   try {
-    await drive(`https://www.googleapis.com/upload/drive/v3/files/${cur.id}?uploadType=media`,
-      {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(await encrypt(data))});
+    await call('put', {key: cur.id, box: await encrypt(data)});
     cur.data = data; $('status').innerHTML = '<span class="ok">Saved</span> ' + when(data.edited_at);
   } catch (e) { dirty = true; $('status').innerHTML = '<span class="bad">Not saved: ' + e.message + '</span>'; }
   finally { $('saveBtn').disabled = false; }
@@ -154,10 +146,12 @@ async function save() {
 
 $('unlock').onsubmit = async e => {
   e.preventDefault();
-  if (!CLIENT_ID) { $('lockMsg').textContent = 'Not set up yet: the Google client ID is missing.'; return; }
-  password = $('pw').value; $('lockMsg').textContent = 'Signing in…';
-  try { token = await getToken(); $('lockMsg').textContent = 'Opening…'; await loadList(); renderList(); bump(); }
-  catch (err) { const wrong = err.name === 'OperationError'; lock(wrong ? 'Wrong password.' : 'Could not open: ' + err.message); if (wrong) $('lockMsg').className = 'dim bad'; }
+  password = $('pw').value; auth = await authFor(password); $('lockMsg').className = 'dim'; $('lockMsg').textContent = 'Opening…';
+  try { await loadList(); renderList(); bump(); }
+  catch (err) {
+    const msg = err.status === 401 ? 'Wrong password.' + (err.triesLeft ? ` ${err.triesLeft} tries left before a 15-minute lock.` : '') : err.message;
+    await lock(msg); if (err.status === 401 || err.status === 429) $('lockMsg').className = 'dim bad';
+  }
 };
 $('editor').addEventListener('input', () => { dirty = true; $('status').textContent = 'Unsaved'; countWords(); clearTimeout(saveT); saveT = setTimeout(save, 4000); });
 $('saveBtn').onclick = save;
