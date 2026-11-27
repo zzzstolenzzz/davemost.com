@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Starscream</title>
+<style>
+  :root { --bg:#0f1218; --panel:#171b24; --ink:#e6e9f0; --dim:#8d97ab; --line:#283042; --accent:#6ea8ff; --bad:#ff6b6b; --ok:#3ccf91; }
+  @media (prefers-color-scheme: light) { :root { --bg:#f6f7f9; --panel:#fff; --ink:#1b2130; --dim:#5f6b80; --line:#dde2ea; --accent:#2f6bff; --bad:#d33; --ok:#1a9c63; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 80px; }
+  h1 { font-size: 20px; margin: 0 0 16px; letter-spacing: .02em; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 14px; }
+  input[type=password] { width: 100%; max-width: 340px; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; }
+  button { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--accent); color: #fff; font: inherit; cursor: pointer; }
+  button.ghost { background: transparent; color: var(--ink); }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .dim { color: var(--dim); font-size: 14px; }
+  .bad { color: var(--bad); } .ok { color: var(--ok); }
+  .item { display: block; width: 100%; text-align: left; background: transparent; color: var(--ink); margin: 6px 0; }
+  .item:hover { border-color: var(--accent); }
+  #editor { min-height: 55vh; padding: 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
+            font: 17px/1.7 Georgia, "Times New Roman", serif; outline: none; }
+  #editor:focus { border-color: var(--accent); }
+  details { margin-bottom: 14px; }
+  summary { cursor: pointer; color: var(--dim); }
+  .bar { position: sticky; top: 0; background: var(--bg); padding: 10px 0; z-index: 2; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Starscream</h1>
+
+  <section id="lockScreen" class="panel">
+    <form id="unlock" class="row">
+      <input id="pw" type="password" placeholder="Password" autocomplete="current-password" required>
+      <button type="submit">Open</button>
+    </form>
+    <p class="dim" id="lockMsg">Your work is encrypted. Enter your password, then sign in with Google when asked.</p>
+  </section>
+
+  <section id="listScreen" hidden>
+    <div class="row" style="justify-content:space-between"><span class="dim">Pushed from home</span><button class="ghost" id="lockBtn1">Lock</button></div>
+    <div id="list" class="panel"></div>
+  </section>
+
+  <section id="editScreen" hidden>
+    <div class="bar row" style="justify-content:space-between">
+      <div><b id="title"></b> <span class="dim" id="words"></span></div>
+      <div class="row"><span class="dim" id="status"></span><button id="saveBtn">Save</button><button class="ghost" id="backBtn">All</button><button class="ghost" id="lockBtn2">Lock</button></div>
+    </div>
+    <details id="reqWrap"><summary>Requirements</summary><div id="reqs" class="panel"></div></details>
+    <div id="editor" contenteditable="true" spellcheck="true"></div>
+  </section>
+</main>
+
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script>
+// Google OAuth "Web application" client ID (not a secret). Origins: https://davemost.com, https://www.davemost.com
+const CLIENT_ID = '';
+const SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const IDLE_LOCK_MS = 20 * 60 * 1000;
+const $ = id => document.getElementById(id);
+let password = null, token = null, files = [], cur = null, dirty = false, saveT = null, idleT = null;
+
+/* ---- crypto: PBKDF2-SHA256 -> AES-256-GCM, same as Starscream's webdrive.py ---- */
+const b64d = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const b64e = u => btoa(String.fromCharCode(...u));
+async function keyFor(salt, iter) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter}, base, {name: 'AES-GCM', length: 256}, false, ['encrypt', 'decrypt']);
+}
+async function decrypt(box) {
+  const key = await keyFor(b64d(box.salt), box.iter || 250000);
+  const pt = await crypto.subtle.decrypt({name: 'AES-GCM', iv: b64d(box.iv)}, key, b64d(box.ct));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+async function encrypt(obj) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({name: 'AES-GCM', iv}, await keyFor(salt, 250000), new TextEncoder().encode(JSON.stringify(obj))));
+  return {v: 1, iter: 250000, salt: b64e(salt), iv: b64e(iv), ct: b64e(ct)};
+}
+
+/* ---- Google sign-in (token only, kept in memory) + Drive ---- */
+function getToken() {
+  return new Promise((ok, fail) => {
+    const tc = google.accounts.oauth2.initTokenClient({client_id: CLIENT_ID, scope: SCOPE,
+      callback: r => r.error ? fail(new Error(r.error)) : ok(r.access_token), error_callback: e => fail(new Error(e.type || 'sign-in cancelled'))});
+    tc.requestAccessToken({prompt: ''});
+  });
+}
+async function drive(url, opts = {}) {
+  const r = await fetch(url, {...opts, headers: {...(opts.headers || {}), Authorization: 'Bearer ' + token}});
+  if (r.status === 401) { token = await getToken(); return drive(url, opts); }
+  if (!r.ok) throw new Error('Google Drive: ' + r.status);
+  return r;
+}
+async function loadList() {
+  const q = encodeURIComponent("name contains 'Starscream ' and trashed=false");
+  const j = await (await drive(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime,appProperties)&orderBy=modifiedTime desc`)).json();
+  files = [];
+  for (const f of j.files || []) {
+    const box = await (await drive(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`)).json();
+    files.push({id: f.id, data: await decrypt(box)});   // throws on a wrong password
+  }
+}
+
+/* ---- screens ---- */
+function show(id) { for (const s of ['lockScreen', 'listScreen', 'editScreen']) $(s).hidden = s !== id; }
+async function lock(msg) {
+  if (dirty) await save();  // needs the password: save before forgetting it
+  clearTimeout(idleT);
+  password = null; token = null; files = []; cur = null; $('editor').innerHTML = ''; $('reqs').innerHTML = ''; $('pw').value = '';
+  $('lockMsg').textContent = msg || 'Locked.'; show('lockScreen');
+}
+const when = iso => iso ? new Date(iso).toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}) : '';
+function renderList() {
+  $('list').innerHTML = files.length ? '' : '<p class="dim">Nothing pushed yet. In Starscream at home, open an assignment and click Push to web.</p>';
+  files.forEach((f, i) => {
+    const b = document.createElement('button'); b.className = 'item';
+    b.innerHTML = `<b></b><br><span class="dim"></span>`;
+    b.querySelector('b').textContent = f.data.name || f.data.key;
+    b.querySelector('span').textContent = `${f.data.course} · week ${f.data.week} · pushed ${when(f.data.pushed_at)}` + (f.data.edited_at ? ` · edited here ${when(f.data.edited_at)}` : '');
+    b.onclick = () => openItem(i);
+    $('list').append(b);
+  });
+  show('listScreen');
+}
+function countWords() { const n = ($('editor').innerText.match(/\S+/g) || []).length; $('words').textContent = n + ' words' + (+cur.data.target_words ? ' / ' + cur.data.target_words : ''); }
+function openItem(i) {
+  cur = files[i]; dirty = false;
+  $('title').textContent = cur.data.name || cur.data.key;
+  $('reqs').innerHTML = cur.data.requirements_html || '<p class="dim">No requirements saved.</p>';
+  $('reqWrap').hidden = !cur.data.requirements_html;
+  $('editor').innerHTML = cur.data.transcript_html || '';
+  $('status').textContent = cur.data.edited_at ? 'Saved ' + when(cur.data.edited_at) : '';
+  countWords(); show('editScreen'); $('editor').focus();
+}
+async function save() {
+  if (!cur || !dirty) return;
+  clearTimeout(saveT); dirty = false; $('status').textContent = 'Saving…'; $('saveBtn').disabled = true;
+  const data = {...cur.data, transcript_html: $('editor').innerHTML, transcript: $('editor').innerText, edited_at: new Date().toISOString()};
+  try {
+    await drive(`https://www.googleapis.com/upload/drive/v3/files/${cur.id}?uploadType=media`,
+      {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(await encrypt(data))});
+    cur.data = data; $('status').innerHTML = '<span class="ok">Saved</span> ' + when(data.edited_at);
+  } catch (e) { dirty = true; $('status').innerHTML = '<span class="bad">Not saved: ' + e.message + '</span>'; }
+  finally { $('saveBtn').disabled = false; }
+}
+
+$('unlock').onsubmit = async e => {
+  e.preventDefault();
+  if (!CLIENT_ID) { $('lockMsg').textContent = 'Not set up yet: the Google client ID is missing.'; return; }
+  password = $('pw').value; $('lockMsg').textContent = 'Signing in…';
+  try { token = await getToken(); $('lockMsg').textContent = 'Opening…'; await loadList(); renderList(); bump(); }
+  catch (err) { const wrong = err.name === 'OperationError'; lock(wrong ? 'Wrong password.' : 'Could not open: ' + err.message); if (wrong) $('lockMsg').className = 'dim bad'; }
+};
+$('editor').addEventListener('input', () => { dirty = true; $('status').textContent = 'Unsaved'; countWords(); clearTimeout(saveT); saveT = setTimeout(save, 4000); });
+$('saveBtn').onclick = save;
+document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); save(); } });
+$('backBtn').onclick = async () => { await save(); renderList(); };
+$('lockBtn1').onclick = $('lockBtn2').onclick = () => lock();
+window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+const bump = () => { clearTimeout(idleT); if (password) idleT = setTimeout(() => lock('Locked after 20 minutes idle.'), IDLE_LOCK_MS); };
+['keydown', 'mousedown', 'touchstart'].forEach(t => document.addEventListener(t, bump));
+</script>
+</body>
+</html>
