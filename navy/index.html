@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Privacy: this page may only load its own files and may only send requests to its own origin (a static file host).
+     No analytics, no CDNs, no third-party anything. Your data stays in your folder or this browser. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Navy Reserve Career Tracker</title>
+<meta name="description" content="Free, private Navy Reserve career tracker: retirement points, good years, LES pay matching, orders, GI Bill tier and retired-pay age. Runs entirely in your browser.">
+<meta name="theme-color" content="#0b1a2e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+<script src="vendor/chartjs/chart.umd.min.js" defer></script>
+<script src="vendor/jszip/jszip.min.js" defer></script>
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="anchor" aria-hidden="true">⚓</span> Navy Reserve Career Tracker</div>
+  <div class="mode" id="mode" title="Where your data is stored">Loading…</div>
+  <nav class="actions">
+    <button data-act="backup" title="Download everything as one .zip">Back up</button>
+    <label class="btn" title="Restore from a backup .zip">Restore<input type="file" id="restore-file" accept=".zip,application/zip" hidden></label>
+    <button data-act="demo">Load demo data</button>
+    <button data-act="clear" class="danger">Clear all data</button>
+  </nav>
+</header>
+<div id="banner"></div>
+<main id="app"><p class="muted pad">Loading…</p></main>
+<footer class="foot">
+  <p><strong>Private by design.</strong> No server, no account, no analytics. Everything is read and stored on this device; the page is blocked
+  from sending data anywhere. Unofficial tool: not affiliated with or endorsed by the U.S. Navy or DoD. Rules of thumb; verify with your NOSC/PSD.</p>
+  <p><a href="demo/LES-demo-2026-11.pdf">Sample LES (Nov)</a> ·
+  <a href="demo/LES-demo-2026-08.pdf">Sample LES (Aug)</a> · <a href="demo/Orders-demo-ADT-school.pdf">Sample orders</a></p>
+</footer>
+<div id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="sig-file" accept="application/pdf" hidden>
+</body>
+</html>
