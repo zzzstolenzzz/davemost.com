@@ -9,7 +9,7 @@ import {
   ORDER_TYPES, ELST, ELST_LABEL, AT_TYPES, TYPE_ALIASES, DEFAULT_PROFILE, PAY_2026, TARGET, INACTIVE_CAP,
 } from './navy.js';
 import { todayIso, fmt, addYears, addDays } from './dates.js';
-import { openStore, pickFolder, reconnect, useBrowser, freePath, safeName, fsSupported, IdbStore } from './storage.js';
+import { openStore, chooseFolder, useFolder, FsStore, reconnect, useBrowser, freePath, safeName, fsSupported, IdbStore, trackedPaths } from './storage.js';
 import { exportZip, readZip, download } from './backup.js';
 import { demoData } from './demo.js';
 import { drawCharts } from './charts.js';
@@ -70,7 +70,7 @@ function renderSetup(r) {
     <h2>Where should your records live?</h2>
     ${r.reconnect ? `<p>Your records are in the folder <b>${esc(r.reconnect.name)}</b>. The browser needs your OK to open it again.</p>
       <p><button class="primary" data-act="reconnect">Reconnect folder</button> <button data-act="pick">Choose a different folder</button></p>` : `
-    <p><b>Recommended: a folder on your computer</b> (for example Documents/Navy Tracker). Your data is saved there as <code>data.json</code>
+    <p><b>Recommended: a new, empty folder on your computer</b> (for example Documents/Navy Tracker). Don't reuse a folder that already holds your Navy PDFs. Your data is saved there as <code>data.json</code>
       and your PDFs as normal files you can open, copy and back up yourself.</p>
     <p><button class="primary" data-act="pick">Choose a folder</button></p>
     <p class="muted">Or keep everything inside this browser instead. Clearing browser data will erase it, so back up often.</p>
@@ -344,13 +344,27 @@ async function openPath(p) {
 
 // ---------------- actions ----------------
 const byId = (arr, id) => arr.find(x => x.id === +id);
+const listSome = a => a.slice(0, 6).join('\n') + (a.length > 6 ? '\n…' : '');
 const confirmTxt = (msg, word) => (prompt(`${msg}\n\nType ${word} to confirm.`) || '').trim().toUpperCase() === word;
 
 const actions = {
   async pick() {
     try {
-      const carry = data ? { data, files: await Promise.all((await store.listFiles()).map(async p => [p, await store.getFile(p)])) } : null;
-      await useStore(await pickFolder(), carry);
+      const h = await chooseFolder();
+      const s = new FsStore(h);
+      const existing = await s.load();
+      if (existing) {
+        if (data && (data.duty.length || data.orders.length || data.years.length)
+          && !confirm(`"${h.name}" already has tracker data (data.json). Open it? Your current data stays where it is and isn't copied over.`)) return;
+      } else {
+        const other = await s.otherFiles();
+        if (other.length && !confirm(`"${h.name}" already has ${other.length} file${other.length === 1 ? '' : 's'} in it, e.g.:\n\n${listSome(other)}\n\n`
+          + 'The tracker adds data.json plus LES, Orders and Evals folders here. It never deletes or replaces files it did not create, '
+          + 'but a separate, empty folder (e.g. Documents/Navy Tracker) is safer.\n\nUse this folder anyway?')) return;
+      }
+      const carry = data && !existing ? { data, files: await Promise.all((await store.listFiles()).map(async p => [p, await store.getFile(p)])) } : null;
+      await useFolder(h);
+      await useStore(s, carry);
       toast('Using folder ' + store.dir.name);
     } catch (e) { if (e.name !== 'AbortError') toast(e.message, true); }
   },
@@ -363,7 +377,7 @@ const actions = {
   async demo() {
     if (!data) return toast('Choose where to store data first', true);
     if (data.duty.length + data.orders.length + data.years.length && !confirm('Replace everything with demo data? Back up first if you need your data.')) return;
-    await store.clear();
+    await store.clear(trackedPaths(data));
     data = norm(demoData());
     materializeDrills(data);
     // import the sample August LES so the pay matching shows up; the November LES and orders PDF are left for you to try
@@ -375,8 +389,13 @@ const actions = {
   },
   async clear() {
     if (!data) return;
-    if (!confirmTxt(`Delete ALL tracker data${store.mode === 'fs' ? ' (data.json and the LES, Orders and Evals folders in the chosen folder)' : ' in this browser'}?`, 'DELETE')) return;
-    await store.clear();
+    const tracked = trackedPaths(data);
+    const other = store.mode === 'fs' ? await store.otherFiles(tracked) : [];
+    const what = store.mode === 'fs'
+      ? `Delete ALL tracker data in "${store.dir.name}": data.json and the ${tracked.length} PDF${tracked.length === 1 ? '' : 's'} the tracker saved?${other.length ? `\n\n${other.length} other file${other.length === 1 ? '' : 's'} in the folder will NOT be touched.` : ''}`
+      : `Delete ALL tracker data and the ${tracked.length} PDF${tracked.length === 1 ? '' : 's'} stored in this browser?`;
+    if (!confirmTxt(what, 'DELETE')) return;
+    await store.clear(tracked);
     data = blank();
     await commit('All data cleared');
   },
@@ -495,8 +514,12 @@ document.addEventListener('change', async e => {
       const { data: d, files } = await readZip(el.files[0]);
       el.value = '';
       if (!store) return toast('Choose where to store data first', true);
-      if (!confirm(`Restore this backup (${d.les?.length || 0} LES, ${d.orders.length} orders, ${files.length} files)? It replaces everything currently stored.`)) return;
-      await store.clear();
+      const mine = new Set(trackedPaths(data));
+      const clash = [];
+      for (const [p] of files) if (!mine.has(p) && await store.exists(p)) clash.push(p);
+      if (!confirm(`Restore this backup (${d.les?.length || 0} LES, ${d.orders.length} orders, ${files.length} files)? It replaces the tracker's current data.`
+        + (clash.length ? `\n\n${clash.length} existing file${clash.length === 1 ? '' : 's'} not created by the tracker would be overwritten:\n${listSome(clash)}` : ''))) return;
+      await store.clear([...mine]);
       for (const [p, b] of files) await store.putFile(p, b);
       data = norm(d);
       return commit('Backup restored');

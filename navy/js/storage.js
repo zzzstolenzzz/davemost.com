@@ -85,12 +85,37 @@ export class FsStore {
     }
     return out;
   }
-  async clear() { // only what this app writes: data.json and its three folders
-    for (const n of ['data.json', ...FOLDERS]) {
-      try { await this.dir.removeEntry(n, { recursive: true }); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
-    }
+  // Deletes data.json and only the files the tracker saved (`tracked` paths), then any folders left empty.
+  // Anything else in the folder (your own files, even inside LES/Orders/Evals) is never touched.
+  async clear(tracked = []) {
+    for (const p of ['data.json', ...tracked]) await this.deleteFile(p);
+    const prune = async (d, name) => {
+      let h;
+      try { h = await d.getDirectoryHandle(name); } catch (e) { if (e.name === 'NotFoundError') return; throw e; }
+      for await (const [n, c] of h.entries()) if (c.kind === 'directory') await prune(h, n);
+      for await (const _ of h.entries()) return; // not empty: keep
+      await d.removeEntry(name);
+    };
+    for (const f of FOLDERS) await prune(this.dir, f);
+  }
+  // Files in the folder that the tracker doesn't know about (anything but data.json and `tracked`), at any depth
+  async otherFiles(tracked = []) {
+    const known = new Set(['data.json', ...tracked]), out = [];
+    const walk = async (d, pre) => {
+      for await (const [name, h] of d.entries()) {
+        if (h.kind === 'directory') await walk(h, pre + name + '/');
+        else if (!known.has(pre + name)) out.push(pre + name);
+      }
+    };
+    await walk(this.dir, '');
+    return out;
   }
 }
+
+// Every file path the tracker data points at (LES, orders, signed copies, evals)
+export const trackedPaths = d => [
+  ...(d?.les || []).map(l => l.file), ...(d?.orders || []).flatMap(o => [...(o.docs || []), o.sig]), ...(d?.evals || []).map(e => e.file),
+].filter(Boolean);
 
 export const fsSupported = () => typeof window !== 'undefined' && 'showDirectoryPicker' in window;
 
@@ -108,11 +133,10 @@ export async function openStore() {
   return { choose: true };
 }
 
-export async function pickFolder() {
-  const h = await window.showDirectoryPicker({ id: 'navy-tracker', mode: 'readwrite', startIn: 'documents' });
+export const chooseFolder = () => window.showDirectoryPicker({ id: 'navy-tracker', mode: 'readwrite', startIn: 'documents' });
+export async function useFolder(h) { // remember the folder (only after the user confirmed it)
   await kvSet('dirHandle', h);
   await kvSet('mode', 'fs');
-  return new FsStore(h);
 }
 export async function reconnect(h) {
   if ((await h.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('Permission to the folder was not granted.');
