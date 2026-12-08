@@ -35,6 +35,7 @@ const typeName = t => (t === ELST ? ELST_LABEL : t);
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const MAX_PDF_BYTES = 25e6;
 const READ_ONLY_MSG = 'Read-only: the tracker is open in another tab or window.';
+const FOLDER_BLOCKED = "This browser won't let the page use a folder (work computers often block this). Keep your records in browser storage instead, and back up often.";
 
 let store = null, data = null, lastSaved = null, canWrite = true, saveError = null;
 let pendingOrderFile = null, editOrderId = null, orderDraft = null, editAdt = false;
@@ -473,7 +474,11 @@ function remapFiles(d, moved) {
 const actions = {
   async pick() {
     let h;
-    try { h = await chooseFolder(); } catch (e) { if (e.name === 'AbortError') return; throw e; }
+    try { h = await chooseFolder(); } catch (e) {
+      if (e.name === 'AbortError' || /already active/i.test(e.message)) return; // cancelled, or the picker is already open
+      if (e.name === 'NotAllowedError' || e.name === 'SecurityError') return toast(FOLDER_BLOCKED, true); // e.g. blocked by IT policy
+      throw e;
+    }
     const s = new FsStore(h);
     const existing = await s.load();
     if (existing) {
