@@ -2,17 +2,25 @@
 // character column from their x position, so wide gaps between columns become runs of spaces (the parsers split on 5+).
 // `pdfjs` is the pdf.js module (browser: vendor/pdfjs; tests: pdfjs-dist). Runs entirely locally.
 
+// Hardening: no eval in pdf.js (isEvalSupported: false), fonts are never loaded into the page, and only the first
+// MAX_PAGES pages are read (an LES or a set of orders is a few pages; a huge PDF can't stall the tab).
+export const MAX_PAGES = 30;
+
 export async function layoutText(pdfjs, bytes) {
-  const doc = await pdfjs.getDocument({ data: bytes, isEvalSupported: false, verbosity: 0, disableFontFace: true, useSystemFonts: false }).promise;
+  const task = pdfjs.getDocument({
+    data: bytes, isEvalSupported: false, verbosity: 0, disableFontFace: true, useSystemFonts: false, enableXfa: false,
+    disableAutoFetch: true, disableStream: true,
+  });
   const pages = [];
   try {
-    for (let i = 1; i <= doc.numPages; i++) {
+    const doc = await task.promise;
+    for (let i = 1; i <= Math.min(doc.numPages, MAX_PAGES); i++) {
       const page = await doc.getPage(i);
       const tc = await page.getTextContent();
-      pages.push(pageLayout(tc.items.filter(it => it.str !== undefined)));
+      pages.push(pageLayout(tc.items.filter(it => typeof it.str === 'string')));
     }
   } finally {
-    await doc.destroy();
+    await task.destroy();
   }
   return pages.join('\n\f');
 }

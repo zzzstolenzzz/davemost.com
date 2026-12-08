@@ -18,8 +18,10 @@ export const GI_START = '2001-09-11';
 export const ELST = 'ELST';
 export const ELST_LABEL = 'IADT (boot camp / A school)';
 export const CODE2 = 'Code 2 (AT/ADT) — untagged';
+// Lookup tables have no prototype, so a stored type like "constructor" or "__proto__" is just an unknown type.
+const table = o => Object.freeze(Object.assign(Object.create(null), o));
 // name -> [legal reference, counts] where counts is yes / no / training / unverified
-export const ORDER_TYPES = {
+export const ORDER_TYPES = table({
   'Drill (IDT)': ['10 USC 10147', 'no'], 'IDT travel': ['10 USC 10147', 'no'],
   'AT': ['10 USC 12301(b)', 'no'], 'E-AT': ['10 USC 12301(b), extended annual training', 'no'], 'Funeral Honors': ['10 USC 12503', 'no'],
   'ADT – operational support': ['10 USC 12301(d)', 'yes'], 'ADT – school': ['10 USC 12301(d)', 'yes'],
@@ -29,9 +31,9 @@ export const ORDER_TYPES = {
   '12304a': ['10 USC 12304a', 'yes'], '12304b': ['10 USC 12304b', 'yes'], '12301(h)': ['10 USC 12301(h)', 'yes'],
   [ELST]: ['Entry Level & Skill Training — boot camp + A-School (IADT)', 'training'],
   [CODE2]: ['ASOSH code 2: AT or ADT not yet tagged; not counted until tagged', 'unverified'],
-};
+});
 export const AT_TYPES = ['AT', 'E-AT'];
-export const TYPE_ALIASES = { 'Mobilization': 'Involuntary mobilization', 'Boot camp / A-School (ELST)': ELST };
+export const TYPE_ALIASES = table({ 'Mobilization': 'Involuntary mobilization', 'Boot camp / A-School (ELST)': ELST });
 export const DEFAULT_PROFILE = {
   name: '', rate: 'E-6', birth_month: '', birth_year: '', plan: 'BRS', high36: '', gi_used: 0, gi_transferred: 0,
   join_date: '', planned_adt_days_per_year: '',

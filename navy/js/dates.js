@@ -25,4 +25,4 @@ export function addYears(s, n) { // Feb 29 -> Feb 28
   return mk(y, m, d) || mk(y, m, 28);
 }
 
-export const fmt = s => (s ? `${s.slice(5, 7)}/${s.slice(8, 10)}/${s.slice(2, 4)}` : '');
+export const fmt = s => (typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s.slice(5, 7)}/${s.slice(8, 10)}/${s.slice(2, 4)}` : ''); // output is digits and slashes only

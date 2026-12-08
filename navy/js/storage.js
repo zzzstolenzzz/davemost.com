@@ -1,9 +1,14 @@
 // Storage, all on this device. Two backends with the same interface:
 //   FsStore  - a folder the user picks (File System Access API, Chrome/Edge): data.json + the original PDFs as normal files.
 //   IdbStore - the browser's IndexedDB (other browsers). Cleared if the user clears site data.
-// Interface: load() -> data|null, save(data), putFile(path, blob), getFile(path) -> Blob|null, deleteFile(path),
-//            listFiles() -> [path], exists(path), clear().
+// Interface: load() -> raw data|null, save(data), putFile(path, blob), getFile(path) -> Blob|null, deleteFile(path),
+//            exists(path), clear(trackedPaths).
+// Every file operation is limited to validPath() paths (LES/, Orders/, Evals/ ... .pdf): nothing else can be read, written or deleted.
+import { validPath } from './schema.js';
+
 const DB = 'navy-tracker';
+const MAX_DATA_BYTES = 50e6;
+const safe = p => { if (!validPath(p)) throw new Error('Refused an unsafe file path.'); return p; };
 const FOLDERS = ['LES', 'Orders', 'Evals'];
 
 function openDb() {
@@ -34,12 +39,11 @@ export class IdbStore {
   label = 'This browser (IndexedDB)';
   load() { return kvGet('data').then(d => d || null); }
   save(d) { return kvSet('data', JSON.parse(JSON.stringify(d))); }
-  putFile(p, blob) { return tx('files', 'readwrite', s => s.put(blob, p)); }
-  getFile(p) { return tx('files', 'readonly', s => s.get(p)).then(b => b || null); }
-  deleteFile(p) { return tx('files', 'readwrite', s => s.delete(p)); }
-  listFiles() { return tx('files', 'readonly', s => s.getAllKeys()); }
+  putFile(p, blob) { return tx('files', 'readwrite', s => s.put(blob, safe(p))); }
+  getFile(p) { return tx('files', 'readonly', s => s.get(safe(p))).then(b => (b instanceof Blob ? b : null)); }
+  deleteFile(p) { return tx('files', 'readwrite', s => s.delete(safe(p))); }
   async exists(p) { return (await this.getFile(p)) !== null; }
-  async clear() { await kvDel('data'); await tx('files', 'readwrite', s => s.clear()); }
+  async clear() { await kvDel('data'); await tx('files', 'readwrite', s => s.clear()); } // the browser store holds only tracker files
 }
 
 export class FsStore {
@@ -51,44 +55,40 @@ export class FsStore {
     for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p, { create });
     return [d, await d.getFileHandle(parts.at(-1), { create })];
   }
-  async write(path, data) {
+  async write(path, data) { // the browser writes to a temporary file and swaps it in on close(): all or nothing
     const [, fh] = await this.handle(path, true);
     const w = await fh.createWritable();
-    await w.write(data);
+    try { await w.write(data); } catch (e) { await w.abort().catch(() => {}); throw e; }
     await w.close();
   }
   async load() {
-    try { return JSON.parse(await (await (await this.handle('data.json'))[1].getFile()).text()); } catch (e) {
-      if (e.name === 'NotFoundError') return null;
-      throw e;
+    let f;
+    try { f = await (await this.handle('data.json'))[1].getFile(); } catch (e) {
+      if (e.name !== 'NotFoundError') throw e;
+      try { for await (const _ of this.dir.keys()) break; } catch { // no data.json is fine; a vanished folder is not (don't show an empty tracker)
+        throw new Error(`The folder "${this.dir.name}" can't be found. It may have been moved, renamed or deleted. Choose it again.`);
+      }
+      return null;
+    }
+    if (f.size > MAX_DATA_BYTES) throw new Error(`data.json in "${this.dir.name}" is too large to be tracker data.`);
+    try { return JSON.parse(await f.text()); } catch {
+      throw new Error(`data.json in "${this.dir.name}" is damaged and can't be read. It has not been changed.`);
     }
   }
   save(d) { return this.write('data.json', JSON.stringify(d, null, 1)); }
-  putFile(p, blob) { return this.write(p, blob); }
+  putFile(p, blob) { return this.write(safe(p), blob); }
   async getFile(p) {
-    try { return await (await this.handle(p))[1].getFile(); } catch (e) { if (e.name === 'NotFoundError' || e.name === 'TypeMismatchError') return null; throw e; }
+    try { return await (await this.handle(safe(p)))[1].getFile(); } catch (e) { if (e.name === 'NotFoundError' || e.name === 'TypeMismatchError') return null; throw e; }
   }
   async deleteFile(p) {
-    try { const [d] = await this.handle(p); await d.removeEntry(p.split('/').at(-1)); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
+    try { const [d] = await this.handle(safe(p)); await d.removeEntry(p.split('/').at(-1)); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
   }
   async exists(p) { return (await this.getFile(p)) !== null; }
-  async listFiles() {
-    const out = [];
-    const walk = async (d, pre) => {
-      for await (const [name, h] of d.entries()) {
-        if (h.kind === 'directory') await walk(h, pre + name + '/');
-        else out.push(pre + name);
-      }
-    };
-    for (const f of FOLDERS) {
-      try { await walk(await this.dir.getDirectoryHandle(f), f + '/'); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
-    }
-    return out;
-  }
   // Deletes data.json and only the files the tracker saved (`tracked` paths), then any folders left empty.
   // Anything else in the folder (your own files, even inside LES/Orders/Evals) is never touched.
   async clear(tracked = []) {
-    for (const p of ['data.json', ...tracked]) await this.deleteFile(p);
+    try { await this.dir.removeEntry('data.json'); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
+    for (const p of tracked.filter(validPath)) await this.deleteFile(p);
     const prune = async (d, name) => {
       let h;
       try { h = await d.getDirectoryHandle(name); } catch (e) { if (e.name === 'NotFoundError') return; throw e; }
@@ -111,11 +111,6 @@ export class FsStore {
     return out;
   }
 }
-
-// Every file path the tracker data points at (LES, orders, signed copies, evals)
-export const trackedPaths = d => [
-  ...(d?.les || []).map(l => l.file), ...(d?.orders || []).flatMap(o => [...(o.docs || []), o.sig]), ...(d?.evals || []).map(e => e.file),
-].filter(Boolean);
 
 export const fsSupported = () => typeof window !== 'undefined' && 'showDirectoryPicker' in window;
 
@@ -149,8 +144,8 @@ export async function freePath(store, path) {
   const dot = path.lastIndexOf('.');
   for (let i = 1; i < 100; i++) {
     const p = i === 1 ? path : `${path.slice(0, dot)} (${i})${path.slice(dot)}`;
-    if (!(await store.exists(p))) return p;
+    if (!(await store.exists(safe(p)))) return p;
   }
   throw new Error('Too many files with the same name');
 }
-export const safeName = s => String(s || '').replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').replace(/\s+/g, ' ').trim().slice(0, 80) || 'file';
+export const safeName = s => String(s || '').replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').replace(/\s+/g, ' ').trim().slice(0, 80).replace(/^[. ]+|[. ]+$/g, '') || 'file';

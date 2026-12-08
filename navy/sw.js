@@ -1,9 +1,9 @@
 // Service worker: caches the app's own files so it installs and works offline. It never sees or stores your data
 // (that lives in your folder or IndexedDB) and only handles same-origin GET requests for app files.
-const VERSION = 'navy-tracker-v2';
+const VERSION = 'navy-tracker-v3';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/app.js', 'js/backup.js', 'js/charts.js', 'js/dates.js', 'js/demo.js', 'js/les-match.js', 'js/les-parse.js',
+  'js/app.js', 'js/backup.js', 'js/charts.js', 'js/dates.js', 'js/demo.js', 'js/les-match.js', 'js/les-parse.js', 'js/schema.js',
   'js/navy.js', 'js/orders-parse.js', 'js/pdftext.js', 'js/storage.js',
   'vendor/pdfjs/pdf.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs', 'vendor/chartjs/chart.umd.min.js', 'vendor/jszip/jszip.min.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
