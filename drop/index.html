@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Files are encrypted in this browser with the laptop's public key before upload; only the laptop can open them.
+     This page may only load its own files and only talk to the davemost Worker. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://davemost.davemost.workers.dev; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>Drop</title>
+<link rel="stylesheet" href="drop.css">
+<script src="drop.js" defer></script>
+</head>
+<body>
+<main>
+  <h1>Drop</h1>
+  <form id="lock">
+    <input type="password" id="pw" placeholder="Password" autocomplete="current-password" required>
+    <label class="keep"><input type="checkbox" id="keep"> Remember this device (30 days)</label>
+    <button>Unlock</button>
+    <p id="lock-msg" class="msg"></p>
+  </form>
+  <section id="drop" hidden>
+    <label id="zone">
+      <input type="file" id="files" multiple hidden>
+      <strong>Drop files here</strong>
+      <span>or tap to choose · up to 100 MB each</span>
+    </label>
+    <ul id="list"></ul>
+    <p class="msg">Encrypted on this device. Only your laptop can open them.</p>
+    <button id="forget" type="button">Lock</button>
+  </section>
+</main>
+</body>
+</html>
