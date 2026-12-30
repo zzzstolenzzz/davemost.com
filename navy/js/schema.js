@@ -3,7 +3,7 @@
 import { PAY_2026 } from './navy.js';
 import { addDays, addYears } from './dates.js';
 
-export const DATA_VERSION = 1;
+export const DATA_VERSION = 2;
 const LIMIT = { years: 200, orders: 2000, duty: 20000, schedule: 2000, les: 2000, alerts: 20000, evals: 1000, adt: 100 };
 
 // ---- primitives ----
@@ -26,12 +26,12 @@ const oneOf = (v, list, dflt) => (list.includes(v) ? v : dflt);
 const arr = (v, n) => (Array.isArray(v) ? v.slice(0, n) : []);
 const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 
-// A stored-file path the tracker may read, write or delete: LES/, Orders/ or Evals/ ... .pdf, plain names only.
+// A stored-file path the tracker may read, write or delete: LES/, Orders/, Evals/ or Funerals/ ... .pdf, plain names only.
 const SEG = /^[^\\/:*?"<>|\x00-\x1f]+$/;
 export function validPath(p) {
   if (typeof p !== 'string' || p.length > 300 || !/\.pdf$/i.test(p)) return false;
   const parts = p.split('/');
-  return ['LES', 'Orders', 'Evals'].includes(parts[0]) && parts.length >= 2 && parts.length <= 4
+  return ['LES', 'Orders', 'Evals', 'Funerals'].includes(parts[0]) && parts.length >= 2 && parts.length <= 4
     && parts.every(s => SEG.test(s) && s.trim() === s && !/^\.+$/.test(s));
 }
 const pathOr = v => (validPath(v) ? v : null);
@@ -108,7 +108,7 @@ export function sanitize(raw, report = {}) {
       command: str(o.command, 80), order_no: str(o.order_no, 40), authority: str(o.authority, 80), note: str(o.note),
       verified: oneOf(o.verified, ['', 'unverified'], ''), early_retire_counts: oneOf(o.early_retire_counts, ['yes', 'no', 'unknown'], 'unknown'),
       paid_les_id: paid, paid_through: paid ? isoOr(o.paid_through) : null,
-      docs: arr(o.docs, 20).filter(validPath), sig: pathOr(o.sig),
+      docs: arr(o.docs, 20).filter(validPath), sig: pathOr(o.sig), sdn: str(o.sdn, 40),
     };
   }));
   const duty = withIds(arr(raw.duty, LIMIT.duty).map(obj).map(x => {
@@ -116,7 +116,7 @@ export function sanitize(raw, report = {}) {
     if (!date) return null;
     return {
       id: x.id, date, kind: oneOf(x.kind, DUTY_KINDS, 'other'), periods: int(x.periods, 1, 0, 50), paid_periods: int(x.paid_periods, 0, 0, 50),
-      status: oneOf(x.status, ['pending', 'paid'], 'pending'), les_id: lesRef(x.les_id), note: str(x.note),
+      status: oneOf(x.status, ['pending', 'paid'], 'pending'), les_id: lesRef(x.les_id), note: str(x.note), docs: arr(x.docs, 10).filter(validPath),
     };
   }).filter(keep));
   const seen = new Set();
@@ -126,8 +126,12 @@ export function sanitize(raw, report = {}) {
     id: a.id, les_id: lesRef(a.les_id), kind: oneOf(a.kind, ALERT_KINDS, 'other'), label: str(a.label, 120), date: isoOr(a.date), date2: isoOr(a.date2),
     n: int(a.n, null, 0, 99), ref: str(a.ref, 80), info: a.info ? 1 : 0, dismissed: a.dismissed ? 1 : 0,
   })).filter(keep));
-  const evals = withIds(arr(raw.evals, LIMIT.evals).map(obj).map(e => (pathOr(e.file) ? { id: e.id, date: isoOr(e.date, ''), label: str(e.label, 120), file: e.file } : null))
-    .filter(keep));
+  const evals = withIds(arr(raw.evals, LIMIT.evals).map(obj).map(e => {
+    if (!pathOr(e.file)) return null;
+    let from = isoOr(e.period_from), to = isoOr(e.period_to);
+    if (from && to && to < from) from = to = null;
+    return { id: e.id, date: isoOr(e.date, ''), label: str(e.label, 120), file: e.file, period_from: from, period_to: to };
+  }).filter(keep));
   return {
     version: DATA_VERSION, demo: !!raw.demo, profile, years, orders, duty, schedule, les, alerts, evals,
     adt_schools: arr(raw.adt_schools, LIMIT.adt).map(obj).map(s => ({ name: str(s.name, 80), days: int(s.days, 0, 0, 999) })),
@@ -137,9 +141,10 @@ export function sanitize(raw, report = {}) {
 
 export const blank = () => sanitize({});
 
-// Every file the tracker data points at (LES, orders, signed copies, evals). Only valid tracker paths, never anything else.
+// Every file the tracker data points at (LES, orders, signed copies, evals, funeral documents). Only valid tracker paths, never anything else.
 export const trackedPaths = d => [...new Set([
   ...(d?.les || []).map(l => l.file), ...(d?.orders || []).flatMap(o => [...(o.docs || []), o.sig]), ...(d?.evals || []).map(e => e.file),
+  ...(d?.duty || []).flatMap(x => x.docs || []),
 ].filter(validPath))];
 
 // After a restore: drop references to files that weren't in the backup, so the tracker never claims (or later deletes)
@@ -149,5 +154,6 @@ export function keepFiles(d, have) {
   for (const l of d.les) l.file = ok(l.file);
   for (const o of d.orders) { o.docs = o.docs.filter(p => have.has(p)); o.sig = ok(o.sig); }
   d.evals = d.evals.filter(e => have.has(e.file));
+  for (const x of d.duty) x.docs = x.docs.filter(p => have.has(p));
   return d;
 }

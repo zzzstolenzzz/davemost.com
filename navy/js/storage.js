@@ -3,13 +3,13 @@
 //   IdbStore - the browser's IndexedDB (other browsers). Cleared if the user clears site data.
 // Interface: load() -> raw data|null, save(data), putFile(path, blob), getFile(path) -> Blob|null, deleteFile(path),
 //            exists(path), clear(trackedPaths).
-// Every file operation is limited to validPath() paths (LES/, Orders/, Evals/ ... .pdf): nothing else can be read, written or deleted.
+// Every file operation is limited to validPath() paths (LES/, Orders/, Evals/, Funerals/ ... .pdf): nothing else can be read, written or deleted.
 import { validPath } from './schema.js';
 
 const DB = 'navy-tracker';
 const MAX_DATA_BYTES = 50e6;
 const safe = p => { if (!validPath(p)) throw new Error('Refused an unsafe file path.'); return p; };
-const FOLDERS = ['LES', 'Orders', 'Evals'];
+const FOLDERS = ['LES', 'Orders', 'Evals', 'Funerals'];
 
 function openDb() {
   return new Promise((res, rej) => {
@@ -32,7 +32,7 @@ async function tx(store, mode, fn) {
 }
 export const kvGet = k => tx('kv', 'readonly', s => s.get(k));
 export const kvSet = (k, v) => tx('kv', 'readwrite', s => s.put(v, k));
-const kvDel = k => tx('kv', 'readwrite', s => s.delete(k));
+export const kvDel = k => tx('kv', 'readwrite', s => s.delete(k));
 
 export class IdbStore {
   mode = 'idb';
@@ -85,7 +85,7 @@ export class FsStore {
   }
   async exists(p) { return (await this.getFile(p)) !== null; }
   // Deletes data.json and only the files the tracker saved (`tracked` paths), then any folders left empty.
-  // Anything else in the folder (your own files, even inside LES/Orders/Evals) is never touched.
+  // Anything else in the folder (your own files, even inside LES/Orders/Evals/Funerals) is never touched.
   async clear(tracked = []) {
     try { await this.dir.removeEntry('data.json'); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
     for (const p of tracked.filter(validPath)) await this.deleteFile(p);

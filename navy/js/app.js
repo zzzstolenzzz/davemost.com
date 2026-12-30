@@ -8,12 +8,16 @@ import * as pdfjs from '../vendor/pdfjs/pdf.min.mjs';
 import { layoutText } from './pdftext.js';
 import { isLes, parseLes, mergeRanges } from './les-parse.js';
 import { parseOrders, isDd214 } from './orders-parse.js';
+import { isSigPage, parseSig, ordersSdn, sdnKey, matchOrder } from './sig-parse.js';
+import { parseEval, evalGaps } from './eval-parse.js';
+import { parseFuneral } from './funeral-parse.js';
+import * as auto from './auto-backup.js';
 import { importLes, repairRangeAlerts, lesPaidText } from './les-match.js';
 import {
   compute, pendingExtras, materializeDrills, ucWeek, plannedDrillPts, orderDays, orderStatus, orderCounts, isUnverified, nextId,
   ORDER_TYPES, ELST, ELST_LABEL, AT_TYPES, TYPE_ALIASES, PAY_2026, TARGET, INACTIVE_CAP,
 } from './navy.js';
-import { todayIso, fmt, addYears, addDays } from './dates.js';
+import { diffDays, todayIso, fmt, addYears, addDays } from './dates.js';
 import { openStore, chooseFolder, useFolder, FsStore, reconnect, useBrowser, freePath, safeName, fsSupported, IdbStore } from './storage.js';
 import { sanitize, blank, trackedPaths } from './schema.js';
 import { exportZip, readZip, download } from './backup.js';
@@ -56,6 +60,7 @@ async function save() {
   try { await store.save(data); } catch (e) { saveError = e; throw e; }
   saveError = null;
   lastSaved = structuredClone(data);
+  await auto.changed();
 }
 async function commit(msg) { await save(); render(); if (msg) toast(msg); }
 function revert() { if (lastSaved) data = structuredClone(lastSaved); } // drop unsaved changes from a failed action
@@ -81,13 +86,25 @@ function claimTab() {
       resolve();
       navigator.locks.request('navy-tracker-tab', async () => {
         canWrite = true;
-        if (store) await reload();
+        if (store) { await reload(); startAutoBackup(); }
         toast('The other tracker window closed. You can edit here now.');
         return new Promise(() => {});
       });
       return undefined;
     });
   });
+}
+
+const startAutoBackup = () => auto.open().catch(e => console.warn('automatic backup', e));
+const hasBackupData = () => hasRealData() || (data && !data.demo && data.schedule.length);
+auto.setup(() => (canWrite && lastSaved && hasBackupData() ? { store, data: structuredClone(lastSaved) } : null), () => { if (data && store) banner(); backupStatus(); });
+
+function backupStatus() {
+  const s = auto.state;
+  $('#backup-status').textContent = s.dir
+    ? `Folder: ${s.dir.name} · ${s.last ? `last backup ${new Date(s.last).toLocaleString()}` : 'no backup yet'}${s.paused ? ' · paused' : ''}${s.error ? ` · failed: ${s.error}` : ''}`
+    : 'Off';
+  $('#backup-off').hidden = !s.dir;
 }
 
 async function start() {
@@ -150,6 +167,7 @@ async function useStore(s, carry = null) {
   }
   if (canWrite && materializeDrills(data)) await save();
   render();
+  startAutoBackup();
   if (report.dropped) toast(`${plural(report.dropped, 'damaged entry')} in your data couldn't be used and were skipped.`, true);
 }
 
@@ -203,6 +221,8 @@ function banner() {
     out.push(`<div class="warn">Stored in this browser only. <b>Clearing browser data, private windows or switching browsers will erase it.</b>
        Use <b>Back up</b> regularly.${fsSupported() ? ' <button data-act="pick">Move to a folder instead</button>' : ''}</div>`);
   }
+  if (canWrite && auto.state.paused) out.push('<div class="warn">Automatic backup is paused. <button data-act="backup-resume">Resume</button></div>');
+  else if (canWrite && auto.state.error) out.push(`<div class="warn bad">Automatic backup failed: ${esc(auto.state.error)}</div>`);
   $('#banner').innerHTML = out.join('');
 }
 
@@ -280,6 +300,7 @@ function dutyPanel() {
   const body = `
     <div class="drop" data-drop="les"><b>Import LES</b> — drop myPay LES PDFs here or <label class="link">choose files<input type="file" data-pick="les" accept="application/pdf" multiple hidden></label>.
       <span class="muted small">Read on this device only.</span></div>
+    <div class="drop" data-drop="funeral"><b>Funeral honors documents</b> — drop assignment sheets or after-action reports here or <label class="link">choose files<input type="file" data-pick="funeral" accept="application/pdf" multiple hidden></label>.</div>
     ${open.length ? `<div class="alerts">${open.map(a => `<div class="alert">⚠ ${alertText(a)} <button class="link" data-act="dismiss" data-id="${esc(a.id)}">dismiss</button></div>`).join('')}</div>` : ''}
     ${data.les.length ? `<h3>Pay statements</h3><table class="grid"><thead><tr><th>Check date</th><th>Net</th><th>Paid</th><th></th></tr></thead><tbody>
       ${[...data.les].sort((a, b) => (a.chk_date < b.chk_date ? 1 : -1)).map(l => {
@@ -297,7 +318,7 @@ function dutyPanel() {
     ${rows.map(r => r.ro
       ? `<tr class="ro"><td>${fmt(r.date)}–${fmt(r.end)}</td><td>${esc(r.kind)}</td><td></td><td>${badge(r.status, r.les)}</td><td>${esc(r.note)}</td><td></td></tr>`
       : `<tr><td>${fmt(r.date)}</td><td>${esc(KINDS[r.kind] || r.kind)}</td><td>${r.kind === 'drill' && r.status !== 'paid' && r.paid_periods ? `${esc(r.paid_periods)}/` : ''}${esc(r.periods ?? '')}</td>
-        <td>${badge(r.status, r.les, r.status !== 'upcoming' ? r.id : null)}</td><td>${esc(r.note)}</td><td class="r"><button class="x" data-act="del-duty" data-id="${esc(r.id)}" title="Delete">×</button></td></tr>`).join('')
+        <td>${badge(r.status, r.les, r.status !== 'upcoming' ? r.id : null)}</td><td>${esc(r.note)}</td><td class="r">${(r.docs || []).map(p => `<button class="link" data-act="open" data-path="${esc(p)}">PDF</button>`).join(' ')} <button class="x" data-act="del-duty" data-id="${esc(r.id)}" title="Delete">×</button></td></tr>`).join('')
       || '<tr><td colspan="6" class="muted">Nothing logged yet. Add drill dates below; past dates become pending rows automatically.</td></tr>'}</tbody></table>
     <h3>Drill schedule <span class="muted small">${planned ? `${esc(planned)} periods still ahead this fiscal year` : ''}</span></h3>
     <form class="row" data-form="sched"><input type="date" name="date" required min="1940-01-01" max="2100-12-31" aria-label="Drill date"><input type="number" name="periods" min="1" max="20" value="2" class="n" aria-label="Periods"><button>Add date</button>
@@ -317,7 +338,7 @@ function ordersPanel() {
   const unsigned = data.orders.filter(o => o.start && o.end && orderStatus(o, t) === 'completed' && o.type !== ELST && !o.sig && o.end >= addDays(t, -730));
   const conf = d.confidence ? Object.entries(d.confidence).filter(([, v]) => v !== 'high').map(([k, v]) => `${k}: ${v}`).join(', ') : '';
   const body = `
-    <div class="drop" data-drop="orders"><b>Read orders from a PDF</b> — drop it here or <label class="link">choose a file<input type="file" data-pick="orders" accept="application/pdf" hidden></label>. You check the fields before saving.</div>
+    <div class="drop" data-drop="orders"><b>Read orders from a PDF</b> — drop it here or <label class="link">choose files<input type="file" data-pick="orders" accept="application/pdf" multiple hidden></label>. You check the fields before saving. Signature pages are attached to their order.</div>
     ${unsigned.length ? `<div class="alerts"><div class="alert">⚠ No signed copy attached for completed orders: ${unsigned.map(o => `${esc(typeName(o.type))} ${fmt(o.start)}–${fmt(o.end)}`).join('; ')}. Attach the endorsed signature page so you can prove the orders were completed.</div></div>` : ''}
     <form class="orderform" data-form="order">
       <h3>${editOrderId ? 'Edit order' : orderDraft ? 'Check the fields read from the PDF, then save' : 'Add an order'}</h3>
@@ -397,13 +418,21 @@ function benefitsPanel(C) {
 }
 
 function evalsPanel() {
-  const body = `<form class="row" data-form="eval"><input type="date" name="date" min="1940-01-01" max="2100-12-31" aria-label="Eval date"><input name="label" maxlength="120" placeholder="e.g. Periodic eval (FITREP/EVAL)" aria-label="Label">
-      <label class="btn">Choose PDF<input type="file" name="file" accept="application/pdf" hidden></label><button>Save eval</button></form>
-    <div class="drop small" data-drop="eval">…or drop eval PDFs here (dated today; edit the label after).</div>
-    <table class="grid"><tbody>${[...data.evals].sort((a, b) => (a.date < b.date ? 1 : -1)).map(e => `<tr><td>${fmt(e.date)}</td><td>${esc(e.label)}</td>
-      <td class="r"><button class="link" data-act="open" data-path="${esc(e.file)}">PDF</button> <button class="x" data-act="del-eval" data-id="${esc(e.id)}" title="Delete">×</button></td></tr>`).join('')
-      || '<tr><td class="muted">No evals stored.</td></tr>'}</tbody></table>`;
-  return panel('evals', 'Evals', body, false);
+  const gaps = evalGaps(data.evals, data.profile.join_date);
+  const dateInput = (e, k, label) => `<input type="date" min="1940-01-01" max="2100-12-31" data-eval="${esc(e.id)}" data-k="${k}" value="${esc(e[k] || '')}" aria-label="${label}">`;
+  const rows = [
+    ...data.evals.map(e => [e.period_from || e.date, `<tr><td>${dateInput(e, 'period_from', 'Period from')}</td><td>${dateInput(e, 'period_to', 'Period to')}</td><td>${esc(e.label)}</td>
+      <td class="r"><button class="link" data-act="open" data-path="${esc(e.file)}">PDF</button> <button class="x" data-act="del-eval" data-id="${esc(e.id)}" title="Delete">×</button></td></tr>`]),
+    ...gaps.map(g => [g.from, `<tr class="gap"><td colspan="4">Gap: ${fmt(g.from)} to ${fmt(g.to)}, ${esc(plural(g.days, 'day'))}</td></tr>`]),
+  ].sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0));
+  const undated = data.evals.some(e => !e.period_from || !e.period_to);
+  const body = `<form class="row" data-form="eval"><input name="label" maxlength="120" placeholder="e.g. Periodic eval (FITREP/EVAL)" aria-label="Label">
+      <label class="btn">Choose PDFs<input type="file" name="file" accept="application/pdf" multiple hidden></label><button>Save eval</button></form>
+    <div class="drop small" data-drop="eval">…or drop eval PDFs here. The period is read from the PDF.</div>
+    ${undated ? '<p class="warnline">Gaps may be wrong until every eval has both dates.</p>' : ''}
+    <table class="grid"><thead><tr><th>From</th><th>To</th><th>Label</th><th></th></tr></thead><tbody>${rows.map(r => r[1]).join('')
+      || '<tr><td colspan="4" class="muted">No evals stored.</td></tr>'}</tbody></table>`;
+  return panel('evals', `Evals${gaps.length ? ` <span class="badge pending">${esc(plural(gaps.length, 'gap'))}</span>` : ''}`, body, false);
 }
 
 function profilePanel() {
@@ -451,17 +480,93 @@ async function importLesFiles(files) {
   await commit(msgs.join(' · '));
 }
 
-async function readOrdersFile(f) {
-  await checkPdf(f);
-  const text = await pdfToText(f);
+function openOrderDraft(f, text) {
   if (isDd214(text)) return toast('That looks like a DD-214, not orders.', true);
   const [c, w] = parseOrders(text);
-  orderDraft = { ...c, warnings: w, early_retire_counts: 'unknown' };
+  orderDraft = { ...c, warnings: w, early_retire_counts: 'unknown', sdn: ordersSdn(text) };
   pendingOrderFile = f;
   editOrderId = null;
   ui.orders = true;
   render();
   document.querySelector('[data-form="order"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+async function attachSig(o, f) {
+  const p = await freePath(store, `Orders/Signed/${safeName(`${o.start || 'undated'} ${o.type} ${o.order_no || ''} signed`)}.pdf`);
+  await store.putFile(p, asPdf(f));
+  o.sig = p;
+}
+
+// Signature pages are attached to their order; an orders PDF fills the form for checking (one at a time).
+async function importOrderFiles(files) {
+  const msgs = [];
+  let plain = null, others = 0, attached = 0;
+  for (const f of files) {
+    const before = structuredClone(data); // each file is all-or-nothing
+    try {
+      await checkPdf(f);
+      const text = await pdfToText(f);
+      if (!isSigPage(text)) {
+        if (files.length === 1) return openOrderDraft(f, text);
+        if (isDd214(text)) msgs.push(`${f.name}: looks like a DD-214, not orders`);
+        else if (plain) others++;
+        else plain = [f, text];
+        continue;
+      }
+      const p = parseSig(text), id = matchOrder(data.orders, p), o = id && byId(data.orders, id);
+      if (!o) { msgs.push(`${f.name}: no order matches this signature page. Add the order first.`); continue; }
+      const name = `${typeName(o.type)} ${fmt(o.start)}`.trim();
+      if (o.sig) { msgs.push(`${f.name}: ${name} already has a signed copy, left as is`); continue; }
+      await attachSig(o, f);
+      attached++;
+      const off = (a, b) => a && b && Math.abs(diffDays(a, b)) > 1; // reporting the day after orders start (travel) is normal
+      const differs = off(p.reported, o.start) || off(p.departed, o.end);
+      msgs.push(`Signed copy attached to ${name}${differs ? ' (check: the reported/departed dates differ from the order)' : ''}`);
+    } catch (e) { data = before; msgs.push(`${f.name}: could not read (${e.message})`); }
+  }
+  if (attached) await commit();
+  if (plain) openOrderDraft(...plain);
+  if (others) msgs.push(`Check this order first, then drop the other ${plural(others, 'orders file')} one at a time.`);
+  if (msgs.length) toast(msgs.join(' · '));
+}
+
+async function importFuneralFiles(files) {
+  const msgs = [];
+  let saved = 0;
+  for (const f of files) {
+    const before = structuredClone(data); // each file is all-or-nothing
+    try {
+      await checkPdf(f);
+      const text = await pdfToText(f);
+      if (!text.trim()) { msgs.push(`${f.name}: no readable text (a scan?), nothing saved`); continue; }
+      const p = parseFuneral(text);
+      if (!p.kind) { msgs.push(`${f.name}: not recognized as a funeral honors document, nothing saved`); continue; }
+      let d = data.duty.filter(x => x.kind === 'funeral' && x.date === p.date).sort((a, b) => a.id - b.id)[0];
+      const added = !d;
+      if (d) {
+        const sha = await sha256(f);
+        let same = false;
+        d.docs ||= []; // rows added since the data was loaded don't have it yet
+        for (const path of d.docs) {
+          const b = await store.getFile(path);
+          if (b && (await sha256(b)) === sha) same = true;
+        }
+        if (same) { msgs.push(`${f.name}: already attached`); continue; }
+        if (d.docs.length >= 10) { msgs.push(`${f.name}: that funeral already has 10 documents`); continue; }
+      } else {
+        d = { id: nextId(data.duty), date: p.date, kind: 'funeral', periods: 1, paid_periods: 0, status: 'pending', les_id: null, note: '', docs: [] };
+        data.duty.push(d);
+      }
+      const path = await freePath(store, `Funerals/${p.date.slice(0, 4)}/${safeName(`${p.date} ${p.decedent || 'funeral'} ${p.kind}`)}.pdf`);
+      await store.putFile(path, asPdf(f));
+      d.docs.push(path);
+      if (!d.note || d.note === p.decedent) d.note = [p.decedent, p.location].filter(Boolean).join(' · '); // a report has no location; the sheet adds it
+      saved++;
+      msgs.push(`Funeral ${fmt(p.date)}: ${added ? 'added' : 'document attached'}`);
+    } catch (e) { data = before; msgs.push(`${f.name}: could not read (${e.message})`); }
+  }
+  if (saved) await commit(msgs.join(' · '));
+  else toast(msgs.join(' · '), true);
 }
 
 async function openPath(p) {
@@ -472,12 +577,31 @@ async function openPath(p) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
-async function saveEval(file, date, label) {
-  await checkPdf(file);
-  const p = await freePath(store, `Evals/${safeName(`${date} ${label}`)}.pdf`);
-  await store.putFile(p, asPdf(file));
-  data.evals.push({ id: nextId(data.evals), date, label, file: p });
-  await commit('Eval saved');
+async function saveEvals(files, label = '') { // a typed label is only used for a single file
+  const msgs = [];
+  let saved = 0;
+  const undated = [];
+  for (const f of files) {
+    const before = structuredClone(data); // each file is all-or-nothing
+    try {
+      await checkPdf(f);
+      let found = { from: null, to: null };
+      try {
+        const p = parseEval(await pdfToText(f));
+        if (p.is) found = p;
+      } catch (e) { console.warn('could not read eval text', e); } // still saved: the dates are typed in
+      const date = found.to || todayIso(), name = (files.length === 1 && label) || f.name.replace(/\.pdf$/i, '');
+      const path = await freePath(store, `Evals/${safeName(`${date} ${name}`)}.pdf`);
+      await store.putFile(path, asPdf(f));
+      data.evals.push({ id: nextId(data.evals), date, label: name, file: path, period_from: found.from, period_to: found.to });
+      saved++;
+      if (!found.from) undated.push(f.name);
+    } catch (e) { data = before; msgs.push(`${f.name}: not saved (${e.message})`); }
+  }
+  if (saved) msgs.unshift(`${plural(saved, 'eval')} saved`);
+  if (undated.length) msgs.push(`type in the dates for ${undated.join(', ')} (not found in the PDF)`);
+  if (saved) await commit(msgs.join(' · '));
+  else toast(msgs.join(' · '), true);
 }
 
 async function deleteFiles(paths) { // after the data change is saved; a leftover file is harmless, a missing one isn't
@@ -495,6 +619,7 @@ function remapFiles(d, moved) {
   for (const l of d.les) l.file = l.file && f(l.file);
   for (const o of d.orders) { o.docs = o.docs.map(f); o.sig = o.sig && f(o.sig); }
   for (const e of d.evals) e.file = f(e.file);
+  for (const x of d.duty) x.docs = x.docs.map(f);
 }
 
 const actions = {
@@ -516,7 +641,7 @@ const actions = {
     } else {
       const other = await s.otherFiles();
       if (other.length && !confirm(`"${h.name}" already has ${plural(other.length, 'file')} in it, e.g.:\n\n${listSome(other)}\n\n`
-        + 'The tracker adds data.json plus LES, Orders and Evals folders here. It never deletes or replaces files it did not create, '
+        + 'The tracker adds data.json plus LES, Orders, Evals and Funerals folders here. It never deletes or replaces files it did not create, '
         + 'but a separate, empty folder (e.g. Documents/Navy Tracker) is safer.\n\nUse this folder anyway?')) return;
     }
     const carry = data && !existing
@@ -534,7 +659,27 @@ const actions = {
     render();
     toast('Folder reconnected. Make your last change again.');
   },
-  async backup() { download(await exportZip(store, data), `navy-tracker-backup-${todayIso()}.zip`); },
+  backup() {
+    $('#backup-auto').hidden = !fsSupported();
+    $('#backup-unsupported').hidden = fsSupported();
+    backupStatus();
+    $('#backup-dlg').showModal();
+  },
+  'backup-close'() { $('#backup-dlg').close(); },
+  async 'download-zip'() { download(await exportZip(store, data), `navy-tracker-backup-${todayIso()}.zip`); },
+  async 'backup-folder'() {
+    let h;
+    try { h = await window.showDirectoryPicker({ id: 'navy-tracker-backup', mode: 'readwrite' }); } catch (e) {
+      if (e.name === 'AbortError' || /already active/i.test(e.message)) return;
+      if (e.name === 'NotAllowedError' || e.name === 'SecurityError') return toast("This browser won't let the page use a folder (work computers often block this).", true);
+      throw e;
+    }
+    $('#backup-dlg').close(); // so the toast and any banner are visible
+    await auto.choose(h, store);
+    if (!auto.state.error) toast(auto.state.last ? `Backed up to ${h.name}` : `Automatic backup will use ${h.name}. Nothing is backed up while the tracker is empty or showing demo data.`);
+  },
+  async 'backup-off'() { await auto.turnOff(); toast('Automatic backup turned off. Files already saved are kept.'); },
+  'backup-resume'() { return auto.resume(); },
   async demo() {
     if (!store) return toast('Choose where to store your data first.', true);
     if (hasRealData()) {
@@ -566,7 +711,13 @@ const actions = {
     await commit('All data cleared');
   },
   async dismiss(el) { byId(data.alerts, el.dataset.id).dismissed = 1; await commit(); },
-  async 'del-duty'(el) { data.duty = data.duty.filter(d => d.id !== +el.dataset.id); await commit(); },
+  async 'del-duty'(el) {
+    const d = byId(data.duty, el.dataset.id), docs = d.docs || [];
+    if (docs.length && !confirm(`Delete the ${fmt(d.date)} entry and its attached PDFs?`)) return;
+    data.duty = data.duty.filter(x => x !== d);
+    await commit();
+    await deleteFiles(docs);
+  },
   async 'toggle-paid'(el) {
     const d = byId(data.duty, el.dataset.id);
     if (d.status === 'paid') Object.assign(d, { status: 'pending', paid_periods: 0, les_id: null });
@@ -577,7 +728,7 @@ const actions = {
   async 'del-les'(el) {
     const id = +el.dataset.id, l = lesById(id);
     if (!confirm(`Delete LES ${fmt(l.chk_date)}? Items it paid go back to pending.`)) return;
-    data.duty = data.duty.filter(d => !(d.les_id === id && (d.note || '').startsWith('added from LES')));
+    data.duty = data.duty.filter(d => !(d.les_id === id && (d.note || '').startsWith('added from LES') && !d.docs?.length));
     for (const d of data.duty) if (d.les_id === id) Object.assign(d, { status: 'pending', paid_periods: 0, les_id: null });
     for (const o of data.orders) if (o.paid_les_id === id) Object.assign(o, { paid_les_id: null, paid_through: null });
     data.alerts = data.alerts.filter(a => a.les_id !== id);
@@ -619,7 +770,7 @@ const actions = {
   async 'adt-del'(el) { data.adt_schools.splice(+el.dataset.i, 1); await commit(); },
   open(el) { return openPath(el.dataset.path); },
 };
-const READ_ONLY_OK = new Set(['open', 'backup', 'adt-edit', 'order-cancel', 'pick', 'reconnect', 'use-browser', 'regrant']);
+const READ_ONLY_OK = new Set(['open', 'backup', 'backup-close', 'download-zip', 'adt-edit', 'order-cancel', 'pick', 'reconnect', 'use-browser', 'regrant']);
 const NO_DATA_OK = new Set(['restore', 'restore-close', 'restore-folder', 'pick', 'reconnect', 'use-browser', 'demo', 'clear']);
 
 document.addEventListener('click', e => {
@@ -657,7 +808,7 @@ document.addEventListener('submit', e => {
         if (!o) throw new Error('That order no longer exists.');
         Object.assign(o, fields);
       } else {
-        o = { id: nextId(data.orders), authority: orderDraft?.authority || '', verified: '', paid_les_id: null, paid_through: null, docs: [], sig: null, ...fields };
+        o = { id: nextId(data.orders), authority: orderDraft?.authority || '', sdn: orderDraft?.sdn || '', verified: '', paid_les_id: null, paid_through: null, docs: [], sig: null, ...fields };
         data.orders.push(o);
       }
       if (pendingOrderFile) {
@@ -671,16 +822,16 @@ document.addEventListener('submit', e => {
       editOrderId = null; orderDraft = null; pendingOrderFile = null;
       render();
     } else if (form.dataset.form === 'eval') {
-      const file = form.querySelector('input[type=file]').files[0];
-      if (!file) return toast('Choose a PDF', true);
-      await saveEval(file, f.date || todayIso(), f.label || file.name.replace(/\.pdf$/i, ''));
+      const files = [...form.querySelector('input[type=file]').files];
+      if (!files.length) return toast('Choose a PDF', true);
+      await saveEvals(files, f.label.trim());
     }
   });
 });
 
 document.addEventListener('change', e => {
   const el = e.target;
-  const kind = el.id === 'restore-file' ? 'restore' : el.id === 'sig-file' ? 'sig' : el.dataset.pick ? 'pick' : el.dataset.field ? 'field' : el.dataset.year ? 'year' : el.dataset.adt ? 'adt' : null;
+  const kind = el.id === 'restore-file' ? 'restore' : el.id === 'sig-file' ? 'sig' : el.dataset.pick ? 'pick' : el.dataset.field ? 'field' : el.dataset.year ? 'year' : el.dataset.adt ? 'adt' : el.dataset.eval ? 'period' : null;
   if (!kind) return;
   const files = el.files ? [...el.files] : [];
   if (el.type === 'file') el.value = ''; // the same file can be chosen again
@@ -699,13 +850,18 @@ document.addEventListener('change', e => {
       const o = byId(data.orders, el.dataset.id);
       if (!o) throw new Error('That order no longer exists.');
       await checkPdf(files[0]);
-      const p = await freePath(store, `Orders/Signed/${safeName(`${o.start} ${o.type} ${o.order_no || ''} signed`)}.pdf`);
-      await store.putFile(p, asPdf(files[0]));
-      o.sig = p;
+      let text = '';
+      try { text = await pdfToText(files[0]); } catch (e) { console.warn('no readable text', e); } // attached anyway
+      const sdn = isSigPage(text) ? parseSig(text).sdn : '';
+      const same = x => x.sdn && sdnKey(x.sdn) === sdnKey(sdn);
+      const other = sdn && !same(o) && data.orders.find(same);
+      if (other && !confirm(`This signature page's SDN belongs to a different order (${typeName(other.type)} ${fmt(other.start)}). Attach it here anyway?`)) return;
+      await attachSig(o, files[0]);
       await commit('Signed copy attached');
     } else if (kind === 'pick') {
       if (el.dataset.pick === 'les' && files.length) await importLesFiles(files);
-      if (el.dataset.pick === 'orders' && files[0]) await readOrdersFile(files[0]);
+      if (el.dataset.pick === 'orders' && files.length) await importOrderFiles(files);
+      if (el.dataset.pick === 'funeral' && files.length) await importFuneralFiles(files);
     } else if (kind === 'field') {
       const [a, b] = el.dataset.field.split('.');
       const v = el.type === 'checkbox' ? el.checked : el.type === 'number' ? num(el.value) ?? '' : el.value;
@@ -718,6 +874,14 @@ document.addEventListener('change', e => {
       if (!y || !['from_date', 'to_date', 'asosh_as_of', 'in_progress', 'drills', 'corr_courses', 'membership', 'active_duty_pts', 'at_adt_pts', 'total_pts'].includes(k)) return;
       if (el.type === 'date' && !el.value && k !== 'asosh_as_of') { render(); return toast('An anniversary year needs both dates.', true); }
       y[k] = el.type === 'checkbox' ? (el.checked ? 1 : 0) : el.type === 'date' ? el.value || null : k === 'total_pts' ? num(el.value) : num(el.value) ?? 0;
+      await commit();
+    } else if (kind === 'period') {
+      const e = byId(data.evals, el.dataset.eval), k = el.dataset.k;
+      if (!e || !['period_from', 'period_to'].includes(k)) return;
+      if (el.value && el.value < '1940') return; // the year is still being typed
+      const next = { ...e, [k]: el.value || null };
+      if (next.period_from && next.period_to && next.period_to < next.period_from) { render(); return toast('The period ends before it starts.', true); }
+      e[k] = next[k];
       await commit();
     } else if (kind === 'adt') {
       const s = data.adt_schools[+el.dataset.adt];
@@ -742,8 +906,9 @@ document.addEventListener('drop', e => {
   if (!files.length) return toast('Drop PDF files', true);
   run(async () => {
     if (z.dataset.drop === 'les') await importLesFiles(files);
-    else if (z.dataset.drop === 'orders') await readOrdersFile(files[0]);
-    else if (z.dataset.drop === 'eval') for (const f of files) await saveEval(f, todayIso(), f.name.replace(/\.pdf$/i, ''));
+    else if (z.dataset.drop === 'orders') await importOrderFiles(files);
+    else if (z.dataset.drop === 'funeral') await importFuneralFiles(files);
+    else if (z.dataset.drop === 'eval') await saveEvals(files);
   });
 });
 window.addEventListener('dragover', e => e.preventDefault()); // a missed drop never navigates away from the app

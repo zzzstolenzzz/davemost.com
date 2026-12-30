@@ -15,6 +15,7 @@ code { background: var(--panel2); padding: 1px 4px; border-radius: 3px; }
 .pad { padding: 20px; }
 .r { text-align: right; white-space: nowrap; }
 
+[hidden] { display: none !important; }
 button, .btn { font: inherit; color: var(--ink); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 11px; cursor: pointer; display: inline-block; }
 button:hover, .btn:hover { border-color: var(--accent); }
 button.primary { background: var(--accent); color: #04121f; border-color: var(--accent); font-weight: 600; }
@@ -79,6 +80,7 @@ table.grid { width: 100%; border-collapse: collapse; font-size: 13px; }
 table.grid th { text-align: left; color: var(--muted); font-weight: 600; font-size: 12px; padding: 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 table.grid td { padding: 6px; border-bottom: 1px solid #1b3150; vertical-align: top; }
 table.grid tr.ro td { color: var(--muted); }
+table.grid tr.gap td { color: var(--warn); background: #2a2210; }
 table.grid tr.bad td:first-child { color: var(--bad); }
 table.grid tr.hl td { background: #15304f; }
 table.years input { width: 64px; }

@@ -23,7 +23,7 @@
   <div class="brand"><span class="anchor" aria-hidden="true">⚓</span> Navy Reserve Career Tracker</div>
   <div class="mode" id="mode" title="Where your data is stored">Loading…</div>
   <nav class="actions">
-    <button data-act="backup" title="Download everything as one .zip">Back up</button>
+    <button data-act="backup" title="Download a .zip, or back up automatically to a folder">Back up</button>
     <button data-act="restore" title="Open your tracker folder or a backup .zip">Restore</button>
     <button data-act="demo">Load demo data</button>
     <button data-act="clear" class="danger">Clear all data</button>
@@ -36,6 +36,16 @@
   <p>The <code>.zip</code> file you got from <b>Back up</b>:</p>
   <p><label class="btn">Choose a backup .zip<input type="file" id="restore-file" accept=".zip,application/zip" hidden></label></p>
   <p><button data-act="restore-close">Cancel</button></p>
+</dialog>
+<dialog id="backup-dlg" class="panel" aria-labelledby="backup-h">
+  <h2 id="backup-h">Back up your records</h2>
+  <p><button class="primary" data-act="download-zip">Download a .zip</button></p>
+  <div id="backup-auto"><h3>Automatic backup</h3>
+    <p>Pick a folder inside OneDrive (or any synced folder) and a copy is saved there after you make changes. Your OneDrive app uploads it; this page sends nothing.</p>
+    <p id="backup-status" class="muted small"></p>
+    <p><button data-act="backup-folder">Choose folder</button> <button data-act="backup-off" id="backup-off">Turn off</button></p></div>
+  <p id="backup-unsupported" class="muted small">Automatic backup needs Chrome or Edge on a computer.</p>
+  <p><button data-act="backup-close">Close</button></p>
 </dialog>
 <div id="banner"></div>
 <main id="app"><p class="muted pad">Loading…</p></main>
