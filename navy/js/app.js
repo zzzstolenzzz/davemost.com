@@ -44,6 +44,7 @@ const FOLDER_BLOCKED = "This browser won't let the page use a folder (work compu
 
 let store = null, data = null, lastSaved = null, canWrite = true, saveError = null;
 let pendingOrderFile = null, editOrderId = null, orderDraft = null, editAdt = false;
+let orderQueue = [], heldSigs = []; // dropped orders ([file, text]) waiting for the form, and signature pages waiting for those orders
 let ui = {}; // open/closed panels only
 try { ui = JSON.parse(sessionStorage.getItem('ui') || '{}') || {}; } catch { ui = {}; }
 
@@ -341,7 +342,7 @@ function ordersPanel() {
   const body = `
     ${unsigned.length ? `<div class="alerts"><div class="alert">⚠ No signed copy attached for completed orders: ${unsigned.map(o => `${esc(typeName(o.type))} ${fmt(o.start)}–${fmt(o.end)}`).join('; ')}. Attach the endorsed signature page so you can prove the orders were completed.</div></div>` : ''}
     <form class="orderform" data-form="order">
-      <h3>${editOrderId ? 'Edit order' : orderDraft ? 'Check the fields read from the PDF, then save' : 'Add an order'}</h3>
+      <h3>${editOrderId ? 'Edit order' : orderDraft ? `Check the fields read from the PDF, then save${orderQueue.length ? ` (${orderQueue.length} more to check)` : ''}` : 'Add an order'}</h3>
       ${d.warnings?.length ? `<p class="warnline">${d.warnings.map(esc).join(' ')}</p>` : ''}${conf ? `<p class="muted small">Less sure about: ${esc(conf)}</p>` : ''}
       <div class="fields">
         <label>Type<select name="type" required><option value="">—</option>${Object.keys(ORDER_TYPES).map(k => `<option value="${esc(k)}" ${k === d.type ? 'selected' : ''}>${esc(typeName(k))}</option>`).join('')}</select></label>
@@ -354,7 +355,9 @@ function ordersPanel() {
         <label>Note<input name="note" maxlength="200" value="${esc(d.note)}"></label>
       </div>
       <p>${pendingOrderFile ? `<span class="muted small">PDF to attach: ${esc(pendingOrderFile.name)}</span> ` : ''}<button class="primary">${editOrderId ? 'Save changes' : 'Save order'}</button>
-        ${editOrderId || orderDraft ? '<button type="button" data-act="order-cancel">Cancel</button>' : ''}</p>
+        ${orderQueue.length && !editOrderId ? `<button name="all" value="1" title="Any that couldn't be read for sure, or that overlap other orders, still come up one by one">Save all ${orderQueue.length + 1} as read</button>
+          <button type="button" data-act="order-cancel">Skip this one</button> <button type="button" data-act="order-skip-all">Skip all</button>`
+          : editOrderId || orderDraft ? '<button type="button" data-act="order-cancel">Cancel</button>' : ''}</p>
     </form>
     <table class="grid"><thead><tr><th>Type</th><th>Command</th><th>Order #</th><th>Dates</th><th>Days</th><th>Status</th><th>Paid</th><th>Files</th><th></th></tr></thead><tbody>
     ${[...data.orders].sort((a, b) => ((a.start || '0') < (b.start || '0') ? 1 : -1)).map(o => {
@@ -455,12 +458,18 @@ async function checkPdf(f) { // size cap and real PDF header before pdf.js or st
   const h = new Uint8Array(await f.slice(0, 5).arrayBuffer());
   if (String.fromCharCode(...h) !== '%PDF-') throw new Error(`${f.name} is not a PDF.`);
 }
-async function pdfToText(f) { return layoutText(pdfjs, new Uint8Array(await f.arrayBuffer())); }
+const pdfTexts = new WeakMap(); // a dropped file is read once, to identify it, then used again to import it
+async function pdfToText(f) {
+  if (!pdfTexts.has(f)) pdfTexts.set(f, await layoutText(pdfjs, new Uint8Array(await f.arrayBuffer())));
+  return pdfTexts.get(f);
+}
+// A big drop gets one line per kind instead of one per file. Problems are never folded away.
+const tally = (good, what) => (good.length > 3 ? [`${good.length} ${what}`] : good);
 async function sha256(f) { return [...new Uint8Array(await crypto.subtle.digest('SHA-256', await f.arrayBuffer()))].map(b => b.toString(16).padStart(2, '0')).join(''); }
 const asPdf = f => (f.type === 'application/pdf' ? f : new Blob([f], { type: 'application/pdf' }));
 
 async function importLesFiles(files) {
-  const msgs = [];
+  const msgs = [], good = [], dups = [];
   for (const f of files) {
     const before = structuredClone(data); // each file is all-or-nothing
     try {
@@ -470,20 +479,22 @@ async function importLesFiles(files) {
       const chk = parseLes(text).chk_date;
       const path = await freePath(store, `LES/${chk.slice(0, 4) || 'undated'}/LES ${chk || 'undated'}.pdf`);
       const s = importLes(data, text, { sha256: sha, file: path });
-      if (s.duplicate) { msgs.push(`LES ${fmt(s.chk_date)}: already imported`); continue; }
+      if (s.duplicate) { dups.push(`LES ${fmt(s.chk_date)}: already imported`); continue; }
       await store.putFile(path, asPdf(f));
-      msgs.push(`LES ${fmt(s.chk_date)}: ${s.paid_items} paid${s.added ? `, ${s.added} funeral added` : ''}${s.added_drill ? `, ${s.added_drill} drill periods added` : ''}${s.ranges ? `, ${plural(s.ranges, 'order range')}` : ''}${s.unmatched ? `, ${plural(s.unmatched, 'alert')}` : ''}${s.no_pay ? ' (no pay this period)' : ''}`);
+      good.push(`LES ${fmt(s.chk_date)}: ${s.paid_items} paid${s.added ? `, ${s.added} funeral added` : ''}${s.added_drill ? `, ${s.added_drill} drill periods added` : ''}${s.ranges ? `, ${plural(s.ranges, 'order range')}` : ''}${s.unmatched ? `, ${plural(s.unmatched, 'alert')}` : ''}${s.no_pay ? ' (no pay this period)' : ''}`);
     } catch (e) { data = before; msgs.push(`${f.name}: could not read (${e.message})`); }
   }
   await commit();
-  return [msgs.join(' · ')];
+  return [[...tally(good, 'LESs imported'), ...tally(dups, 'LESs were already imported'), ...msgs].join(' · ')];
 }
+
+const overlapping = c => c.start && c.end && data.orders.find(o => o.start && o.end && c.start <= o.end && c.end >= o.start);
 
 function openOrderDraft(f, text) {
   const [c, w] = parseOrders(text);
-  const over = c.start && c.end && data.orders.find(o => o.start && o.end && c.start <= o.end && c.end >= o.start);
+  const over = overlapping(c);
   if (over) w.push(`These dates overlap orders you already have (${typeName(over.type)} ${fmt(over.start)}–${fmt(over.end)}). Saving both counts the shared days twice.`);
-  orderDraft = { ...c, warnings: w, early_retire_counts: 'unknown', sdn: ordersSdn(text) };
+  orderDraft = { ...c, warnings: w, early_retire_counts: 'unknown', sdn: ordersSdn(text), text };
   pendingOrderFile = f;
   editOrderId = null;
   ui.orders = true;
@@ -491,9 +502,51 @@ function openOrderDraft(f, text) {
   document.querySelector('[data-form="order"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
+async function newOrder(fields, draft, file) {
+  const o = { id: nextId(data.orders), authority: draft?.authority || '', sdn: draft?.sdn || '', verified: '', paid_les_id: null, paid_through: null, docs: [], sig: null, ...fields };
+  if (file) {
+    await checkPdf(file);
+    const p = await freePath(store, `Orders/${safeName(`${o.start || 'undated'} ${o.type} ${o.order_no || ''}`)}.pdf`);
+    await store.putFile(p, asPdf(file));
+    o.docs = [p];
+  }
+  data.orders.push(o);
+}
+
+// "Save all": the waiting orders that were read for sure. The rest stay in the queue for the form.
+async function saveQueued() {
+  const left = [];
+  for (const [f, text] of orderQueue) {
+    const [c] = parseOrders(text), sure = ['type', 'start', 'end'].every(k => c[k] && c.confidence[k] !== 'low');
+    if (!sure || overlapping(c)) { left.push([f, text]); continue; }
+    await newOrder({ type: c.type, start: c.start, end: c.end, days: null, command: c.command || '', order_no: c.order_no || '', early_retire_counts: 'unknown', note: c.note || '' },
+      { authority: c.authority, sdn: ordersSdn(text) }, f);
+  }
+  return left;
+}
+
+// Opens the form for the next dropped orders. When none are left, the signature pages dropped with them find their orders.
+async function nextOrder() {
+  editOrderId = null; orderDraft = null; pendingOrderFile = null;
+  const msgs = [];
+  if (orderQueue.length) {
+    const texts = new Map(orderQueue), [msg, , rest] = await attachToSaved([...texts.keys()], texts);
+    msgs.push(msg);
+    orderQueue = rest.map(f => [f, texts.get(f)]);
+  }
+  if (orderQueue.length) openOrderDraft(...orderQueue.shift());
+  else {
+    const sigs = heldSigs;
+    heldSigs = [];
+    if (sigs.length) msgs.push((await importSigFiles(sigs))[0]);
+    render();
+  }
+  return msgs.filter(Boolean);
+}
+
 // A second PDF for orders already saved (same dates, e.g. a modification) is attached to them, never saved as another order.
 async function attachToSaved(files, texts) {
-  const msgs = [], rest = [];
+  const msgs = [], good = [], dups = [], rest = [];
   let saved = 0;
   for (const f of files) {
     const [c] = parseOrders(texts.get(f)), o = c.start && c.end && data.orders.find(x => x.start === c.start && x.end === c.end);
@@ -504,16 +557,16 @@ async function attachToSaved(files, texts) {
       const b = await store.getFile(path);
       if (b && (await sha256(b)) === sha) same = true;
     }
-    if (same) { msgs.push(`${f.name}: already attached to ${name}`); continue; }
+    if (same) { dups.push(`${f.name}: already attached to ${name}`); continue; }
     if (o.docs.length >= 20) { msgs.push(`${f.name}: ${name} already has 20 documents`); continue; }
     const p = await freePath(store, `Orders/${safeName(`${o.start} ${o.type} ${o.order_no || ''}`)}.pdf`);
     await store.putFile(p, asPdf(f));
     o.docs.push(p);
     saved++;
-    msgs.push(`${f.name}: attached to your saved ${name} orders`);
+    good.push(`${f.name}: attached to your saved ${name} orders`);
   }
   if (saved) await commit();
-  return [msgs.join(' · '), !saved, rest];
+  return [[...tally(good, 'more PDFs attached to orders you already had'), ...tally(dups, 'orders PDFs were already attached'), ...msgs].join(' · '), !saved, rest];
 }
 
 async function attachSig(o, f) {
@@ -524,7 +577,7 @@ async function attachSig(o, f) {
 
 // Signature pages are attached to their order.
 async function importSigFiles(files) {
-  const msgs = [];
+  const msgs = [], good = [], dups = [];
   let attached = 0;
   for (const f of files) {
     const before = structuredClone(data); // each file is all-or-nothing
@@ -534,20 +587,20 @@ async function importSigFiles(files) {
       const p = parseSig(text), id = matchOrder(data.orders, p), o = id && byId(data.orders, id);
       if (!o) { msgs.push(`${f.name}: no order matches this signature page. Add the order first.`); continue; }
       const name = `${typeName(o.type)} ${fmt(o.start)}`.trim();
-      if (o.sig) { msgs.push(`${f.name}: ${name} already has a signed copy, left as is`); continue; }
+      if (o.sig) { dups.push(`${f.name}: ${name} already has a signed copy, left as is`); continue; }
       await attachSig(o, f);
       attached++;
       const off = (a, b) => a && b && Math.abs(diffDays(a, b)) > 1; // reporting the day after orders start (travel) is normal
       const differs = off(p.reported, o.start) || off(p.departed, o.end);
-      msgs.push(`Signed copy attached to ${name}${differs ? ' (check: the reported/departed dates differ from the order)' : ''}`);
+      (differs ? msgs : good).push(`Signed copy attached to ${name}${differs ? ' (check: the reported/departed dates differ from the order)' : ''}`);
     } catch (e) { data = before; msgs.push(`${f.name}: could not read (${e.message})`); }
   }
   if (attached) await commit();
-  return [msgs.join(' · '), !attached];
+  return [[...tally(good, 'signed copies attached to their orders'), ...tally(dups, 'orders already had a signed copy, left as is'), ...msgs].join(' · '), !attached];
 }
 
 async function importFuneralFiles(files) {
-  const msgs = [];
+  const msgs = [], good = [], dups = [];
   let saved = 0;
   for (const f of files) {
     const before = structuredClone(data); // each file is all-or-nothing
@@ -565,7 +618,7 @@ async function importFuneralFiles(files) {
           const b = await store.getFile(path);
           if (b && (await sha256(b)) === sha) same = true;
         }
-        if (same) { msgs.push(`${f.name}: already attached`); continue; }
+        if (same) { dups.push(`${f.name}: already attached`); continue; }
         if (d.docs.length >= 10) { msgs.push(`${f.name}: that funeral already has 10 documents`); continue; }
       } else {
         d = { id: nextId(data.duty), date: p.date, kind: 'funeral', periods: 1, paid_periods: 0, status: 'pending', les_id: null, note: '', docs: [] };
@@ -576,11 +629,11 @@ async function importFuneralFiles(files) {
       d.docs.push(path);
       if (!d.note || d.note === p.decedent) d.note = [p.decedent, p.location].filter(Boolean).join(' · '); // a report has no location; the sheet adds it
       saved++;
-      msgs.push(`Funeral ${fmt(p.date)}: ${added ? 'added' : 'document attached'}`);
+      good.push(`Funeral ${fmt(p.date)}: ${added ? 'added' : 'document attached'}`);
     } catch (e) { data = before; msgs.push(`${f.name}: could not read (${e.message})`); }
   }
   if (saved) await commit();
-  return [msgs.join(' · '), !saved];
+  return [[...tally(good, 'funeral documents saved'), ...tally(dups, 'funeral documents were already attached'), ...msgs].join(' · '), !saved];
 }
 
 async function openPath(p) {
@@ -633,7 +686,8 @@ async function importFiles(files) {
   const found = { sig: [], les: [], eval: [], funeral: [], orders: [], dd214: [], unknown: [] };
   const texts = new Map(), msgs = [];
   let ok = false;
-  for (const f of files) {
+  for (const [i, f] of files.entries()) {
+    if (files.length > 3) toast(`Reading ${i + 1} of ${files.length}…`);
     if (/\.zip$/i.test(f.name)) { msgs.push(`${f.name}: only PDFs can be dropped here. To restore a backup .zip, use Restore.`); continue; }
     try {
       await checkPdf(f);
@@ -649,8 +703,8 @@ async function importFiles(files) {
       ok ||= !bad;
     } catch (e) { console.error(e); revert(); render(); msgs.push(e.message); }
   };
+  if (files.length > 3) toast('Saving…');
   await step(found.les, importLesFiles);
-  await step(found.sig, importSigFiles);
   await step(found.funeral, importFuneralFiles);
   await step(found.eval, saveEvals);
   msgs.push(...found.dd214.map(f => `${f.name}: looks like a DD-214, not orders`));
@@ -660,17 +714,13 @@ async function importFiles(files) {
     else if (choice === 'eval') await step([f], saveEvals);
     else msgs.push(`${f.name}: skipped, nothing saved`);
   }
-  await step(found.orders, async list => {
-    const r = await attachToSaved(list, texts);
-    found.orders = r[2];
-    return r;
+  await step([...found.orders, ...found.sig], async list => { // last, because it opens the form
+    orderQueue.push(...found.orders.map(f => [f, texts.get(f)]));
+    heldSigs.push(...found.sig);
+    const before = data.orders.filter(o => o.sig).length, done = orderDraft ? [] : await nextOrder();
+    if (orderDraft) done.push(`${plural(orderQueue.length + 1, 'order')} to check in the form${heldSigs.length ? `; ${plural(heldSigs.length, 'signature page')} will be attached after that` : ''}`);
+    return [done.join(' · '), !found.orders.length && !orderDraft && data.orders.filter(o => o.sig).length === before];
   });
-  if (found.orders.length) { // last, because it opens the form
-    const [first, ...others] = found.orders;
-    openOrderDraft(first, texts.get(first));
-    ok = true;
-    if (others.length) msgs.push(`Check this order first, then drop the other ${plural(others.length, 'orders file')} one at a time.`);
-  }
   if (msgs.length) toast(msgs.join(' · '), !ok);
 }
 let importing = Promise.resolve(); // one drop at a time: the next one waits instead of interleaving
@@ -811,11 +861,13 @@ const actions = {
   },
   async 'edit-order'(el) {
     const o = byId(data.orders, el.dataset.id);
+    if (pendingOrderFile) orderQueue.unshift([pendingOrderFile, orderDraft.text]); // comes back after this edit
     editOrderId = o.id; orderDraft = { ...o }; pendingOrderFile = null;
     render();
     document.querySelector('[data-form="order"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   },
-  'order-cancel'() { editOrderId = null; orderDraft = null; pendingOrderFile = null; render(); },
+  async 'order-cancel'() { const m = await nextOrder(); if (m.length) toast(m.join(' · ')); },
+  async 'order-skip-all'() { orderQueue = []; await actions['order-cancel'](); },
   async 'del-order'(el) {
     const o = byId(data.orders, el.dataset.id);
     if (!confirm(`Delete ${typeName(o.type)} ${o.start ? fmt(o.start) : ''} and its attached PDFs?`)) return;
@@ -875,25 +927,18 @@ document.addEventListener('submit', e => {
       if (f.start && f.end && f.end < f.start) return toast('End date is before the start date', true);
       if (!f.start !== !f.end) return toast('Enter both dates, or neither (then days)', true);
       const fields = { type: f.type, start: f.start || null, end: f.end || null, days: f.start ? null : num(f.days), command: (f.command || '').trim(), order_no: (f.order_no || '').trim(), early_retire_counts: f.early_retire_counts, note: f.note };
-      let o;
+      const had = data.orders.length;
       if (editOrderId) {
-        o = byId(data.orders, editOrderId);
+        const o = byId(data.orders, editOrderId);
         if (!o) throw new Error('That order no longer exists.');
         Object.assign(o, fields);
-      } else {
-        o = { id: nextId(data.orders), authority: orderDraft?.authority || '', sdn: orderDraft?.sdn || '', verified: '', paid_les_id: null, paid_through: null, docs: [], sig: null, ...fields };
-        data.orders.push(o);
-      }
-      if (pendingOrderFile) {
-        await checkPdf(pendingOrderFile);
-        const p = await freePath(store, `Orders/${safeName(`${o.start || 'undated'} ${o.type} ${o.order_no || ''}`)}.pdf`);
-        await store.putFile(p, asPdf(pendingOrderFile));
-        o.docs = [...(o.docs || []), p];
-      }
-      const n = repairRangeAlerts(data);
-      await commit(`Order saved${n ? `; ${plural(n, 'LES payment')} now matched` : ''}`);
-      editOrderId = null; orderDraft = null; pendingOrderFile = null;
-      render();
+      } else await newOrder(fields, orderDraft, pendingOrderFile);
+      const left = e.submitter?.name === 'all' ? await saveQueued() : orderQueue;
+      const n = repairRangeAlerts(data), added = data.orders.length - had;
+      await commit();
+      orderQueue = left; // only once saved: a failed save keeps the form and the queue
+      const more = await nextOrder();
+      toast([`${added > 1 ? `${added} orders` : 'Order'} saved${n ? `; ${plural(n, 'LES payment')} now matched` : ''}`, ...more, orderDraft ? `${plural(orderQueue.length + 1, 'order')} left to check` : ''].filter(Boolean).join(' · '));
     } else if (form.dataset.form === 'eval') {
       const files = [...form.querySelector('input[type=file]').files];
       if (!files.length) return toast('Choose a PDF', true);
