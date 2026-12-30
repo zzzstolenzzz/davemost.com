@@ -10,7 +10,7 @@ import { parseLes } from './les-parse.js';
 import { parseOrders } from './orders-parse.js';
 import { isSigPage, parseSig, ordersSdn, sdnKey, matchOrder } from './sig-parse.js';
 import { readEval } from './eval-parse.js';
-import { parseFuneral } from './funeral-parse.js';
+import { parseFuneral, nameDate } from './funeral-parse.js';
 import { docKind } from './doc-kind.js';
 import * as auto from './auto-backup.js';
 import { importLes, repairRangeAlerts } from './les-match.js';
@@ -500,6 +500,12 @@ async function attachSigPage(o, f, text) {
 }
 
 // Signature pages are attached to their order.
+const told = new WeakMap(); // files that couldn't be identified -> what the user said they are: {kind, date?}
+async function askOrder(f) { // which saved orders a signature page without readable text belongs to
+  const open = data.orders.filter(o => !o.sig).sort((a, b) => ((a.start || '') < (b.start || '') ? 1 : -1));
+  if (!open.length) return null;
+  return ask(f, 'Which orders is this signature page for?', ['order', 'Orders', 'select', open.map(o => [o.id, [fmtDay(o.start), typeName(o.type), o.command].filter(Boolean).join(' · ')])], open[0].id);
+}
 async function importSigFiles(files) {
   const msgs = [], good = [], dups = [];
   let attached = 0;
@@ -508,8 +514,8 @@ async function importSigFiles(files) {
     try {
       await checkPdf(f);
       const text = await pdfToText(f);
-      const p = parseSig(text), id = matchOrder(data.orders, p), o = id && byId(data.orders, id);
-      if (!o) { msgs.push(`${f.name}: no order matches this signature page. Add the order first.`); continue; }
+      const p = parseSig(text), id = matchOrder(data.orders, p) || (told.has(f) ? await askOrder(f) : null), o = id && byId(data.orders, id);
+      if (!o) { msgs.push(`${f.name}: no order matches this signature page, so it wasn't saved. Add the order first.`); continue; }
       const name = `${typeName(o.type)} ${fmt(o.start)}`.trim();
       if (o.sig) { dups.push(`${f.name}: ${name} already has a signed copy, left as is`); continue; }
       await attachSig(o, f);
@@ -531,8 +537,14 @@ async function importFuneralFiles(files) {
     try {
       await checkPdf(f);
       const text = await pdfToText(f);
-      const p = parseFuneral(text);
-      let d = data.duty.filter(x => x.kind === 'funeral' && x.date === p.date).sort((a, b) => a.id - b.id)[0];
+      const said = told.get(f), kind = said?.kind || 'funeral', p = parseFuneral(text);
+      if (said) p.date = said.date;
+      const on = k => data.duty.filter(x => x.kind === k && x.date === p.date).sort((a, b) => a.id - b.id);
+      let d = on(kind)[0];
+      if (!d && kind === 'training') { // an LES pays training and funerals under one label: the entry it added that day is this training
+        d = on('funeral').find(x => (x.periods || 1) === 1 && !x.docs?.length && (x.note || '').startsWith('added from LES'));
+        if (d) d.kind = 'training';
+      }
       const added = !d;
       if (d) {
         const sha = await sha256(f);
@@ -543,17 +555,17 @@ async function importFuneralFiles(files) {
           if (b && (await sha256(b)) === sha) same = true;
         }
         if (same) { dups.push(`${f.name}: already attached`); continue; }
-        if (d.docs.length >= 10) { msgs.push(`${f.name}: that funeral already has 10 documents`); continue; }
+        if (d.docs.length >= 10) { msgs.push(`${f.name}: that day already has 10 documents`); continue; }
       } else {
-        d = { id: nextId(data.duty), date: p.date, kind: 'funeral', periods: 1, paid_periods: 0, status: 'pending', les_id: null, note: '', docs: [] };
+        d = { id: nextId(data.duty), date: p.date, kind, periods: 1, paid_periods: 0, status: 'pending', les_id: null, note: '', docs: [] };
         data.duty.push(d);
       }
-      const path = await freePath(store, `Funerals/${p.date.slice(0, 4)}/${safeName(`${p.date} ${p.decedent || 'funeral'} ${p.kind}`)}.pdf`);
+      const path = await freePath(store, `Funerals/${p.date.slice(0, 4)}/${safeName(p.kind ? `${p.date} ${p.decedent || 'funeral'} ${p.kind}` : `${p.date} ${f.name.replace(/\.pdf$/i, '')}`)}.pdf`);
       await store.putFile(path, asPdf(f));
       d.docs.push(path);
-      if (!d.note || d.note === p.decedent || d.note.startsWith('added from LES')) d.note = [p.decedent, p.location].filter(Boolean).join(' · '); // a report has no location; the sheet adds it
+      if ((p.decedent || p.location) && (!d.note || d.note === p.decedent || d.note.startsWith('added from LES'))) d.note = [p.decedent, p.location].filter(Boolean).join(' · '); // a report has no location; the sheet adds it
       saved++;
-      good.push(`Funeral ${fmt(p.date)}: ${added ? 'added' : 'document attached'}`);
+      good.push(`${kind === 'training' ? 'Funeral honors training' : 'Funeral'} ${fmt(p.date)}: ${added ? 'added' : 'document attached'}`);
     } catch (e) { data = before; msgs.push(`${f.name}: could not read (${e.message})`); }
   }
   if (saved) await commit();
@@ -596,10 +608,29 @@ async function saveEvals(files) {
 }
 
 // ---------------- any dropped or chosen file ----------------
-// Asks what to do with a file that couldn't be identified: 'orders', 'eval' or '' (skip, also Escape).
-function askKind(name) {
+// The file itself, to look at in a new tab. The page never learns which folder a dropped file came from.
+function viewUrl(f, dialog) {
+  const url = URL.createObjectURL(asPdf(f));
+  dialog.addEventListener('close', () => setTimeout(() => URL.revokeObjectURL(url), 60000), { once: true });
+  return url;
+}
+// Asks for one field about a file -> its value, or null if cancelled.
+function ask(f, title, field, value) {
+  return new Promise(res => {
+    let got = null;
+    const d = openForm({
+      form: 'ask', title, fields: [field], values: { [field[0]]: value }, note: `<p class="note">${esc(f.name)} · <a target="_blank" rel="noopener">Open it</a></p>`,
+      save(v) { got = v[field[0]]; if (!got) toast(`${field[1]}: pick one first`, true); return !!got; },
+    });
+    d.querySelector('.note a').href = viewUrl(f, d);
+    d.addEventListener('close', () => res(got || null));
+  });
+}
+// Asks what a file is that couldn't be identified: 'orders', 'sig', 'eval', 'funeral', 'training' or '' (skip, also Escape).
+function askKind(f) {
   const d = $('#kind-dlg');
-  $('#kind-h').textContent = `Can't tell what ${name} is.`;
+  $('#kind-h').textContent = `Can't tell what ${f.name} is.`;
+  $('#kind-open').href = viewUrl(f, d);
   d.returnValue = '';
   d.showModal();
   return new Promise(res => d.addEventListener('close', () => res(d.returnValue), { once: true }));
@@ -633,8 +664,15 @@ async function importFiles(files) {
   await step(found.eval, saveEvals);
   msgs.push(...found.dd214.map(f => `${f.name}: looks like a DD-214, not orders`));
   for (const f of found.unknown) {
-    const choice = await askKind(f.name);
+    const choice = await askKind(f);
     if (choice === 'orders') found.orders.push(f);
+    else if (choice === 'sig') { told.set(f, { kind: 'sig' }); found.sig.push(f); }
+    else if (choice === 'funeral' || choice === 'training') {
+      const date = await ask(f, choice === 'training' ? 'Date of the training' : 'Date of the funeral', ['date', 'Date', 'date'], nameDate(f.name));
+      if (!date) { msgs.push(`${f.name}: no date, nothing saved`); continue; }
+      told.set(f, { kind: choice, date });
+      await step([f], importFuneralFiles);
+    }
     else if (choice === 'eval') await step([f], saveEvals);
     else msgs.push(`${f.name}: skipped, nothing saved`);
   }

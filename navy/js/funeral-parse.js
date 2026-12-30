@@ -23,6 +23,15 @@ function name(raw) { // 'SAMPLECASE, AVERY Q' -> 'Avery Q Samplecase'
   return `${first.trim()} ${last.trim()}`.split(/\s+/).filter(Boolean).map(w => (w.length > 1 ? cap(w) : w)).join(' ');
 }
 
+// The date in a file name ('ROSTER 23APR26', '2026-04-23 roster'), or ''. Only used to pre-fill a question.
+export function nameDate(s) {
+  let m = s.match(/(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return mk(+m[1], +m[2], +m[3]) || '';
+  m = s.match(/(?<!\d)(\d{1,2}) ?(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]* ?(\d{4}|\d{2})(?!\d)/i);
+  const mon = m ? MONTHS.findIndex(x => x.startsWith(m[2].toUpperCase())) + 1 : 0;
+  return mon ? mk(m[3].length === 2 ? 2000 + +m[3] : +m[3], mon, +m[1]) || '' : '';
+}
+
 // -> {kind: 'AS'|'AAR'|null, date, time, decedent, location}; empty strings where not found.
 export function parseFuneral(text) {
   const t = (text || '').replace(/\r/g, ''), up = t.toUpperCase();

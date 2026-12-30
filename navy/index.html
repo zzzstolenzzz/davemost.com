@@ -49,9 +49,10 @@
 </dialog>
 <dialog id="kind-dlg" class="dlg" aria-labelledby="kind-h">
   <h2 id="kind-h"></h2>
-  <p>What should it be saved as?</p>
-  <p><button data-act="kind-choose" value="orders">Orders</button> <button data-act="kind-choose" value="eval">Eval</button>
-    <button data-act="kind-choose" value="">Skip</button></p>
+  <p>It may be a scan. <a id="kind-open" target="_blank" rel="noopener">Open it</a> to check, then choose what it is:</p>
+  <div class="row"><button data-act="kind-choose" value="orders">Orders</button> <button data-act="kind-choose" value="sig">Signature page</button>
+    <button data-act="kind-choose" value="eval">Eval</button> <button data-act="kind-choose" value="funeral">Funeral honors</button>
+    <button data-act="kind-choose" value="training">Funeral honors training</button> <button data-act="kind-choose" value="" class="danger">Skip</button></div>
 </dialog>
 <div id="banner"></div>
 <main id="app"><p class="muted pad">Loading…</p></main>
