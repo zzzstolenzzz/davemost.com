@@ -47,6 +47,12 @@
   <p id="backup-unsupported" class="muted small">Automatic backup needs Chrome or Edge on a computer.</p>
   <p><button data-act="backup-close">Close</button></p>
 </dialog>
+<dialog id="kind-dlg" class="panel" aria-labelledby="kind-h">
+  <h2 id="kind-h"></h2>
+  <p>What should it be saved as?</p>
+  <p><button data-act="kind-choose" value="orders">Orders</button> <button data-act="kind-choose" value="eval">Eval</button>
+    <button data-act="kind-choose" value="">Skip</button></p>
+</dialog>
 <div id="banner"></div>
 <main id="app"><p class="muted pad">Loading…</p></main>
 <footer class="foot">

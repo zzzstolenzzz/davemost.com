@@ -6,11 +6,12 @@
 //  - only one tab can edit at a time (Web Locks); a second tab is read-only
 import * as pdfjs from '../vendor/pdfjs/pdf.min.mjs';
 import { layoutText } from './pdftext.js';
-import { isLes, parseLes, mergeRanges } from './les-parse.js';
-import { parseOrders, isDd214 } from './orders-parse.js';
+import { parseLes, mergeRanges } from './les-parse.js';
+import { parseOrders } from './orders-parse.js';
 import { isSigPage, parseSig, ordersSdn, sdnKey, matchOrder } from './sig-parse.js';
 import { parseEval, evalGaps } from './eval-parse.js';
 import { parseFuneral } from './funeral-parse.js';
+import { docKind } from './doc-kind.js';
 import * as auto from './auto-backup.js';
 import { importLes, repairRangeAlerts, lesPaidText } from './les-match.js';
 import {
@@ -51,7 +52,7 @@ function toast(msg, bad = false) {
   t.textContent = msg;
   t.className = 'show' + (bad ? ' bad' : '');
   clearTimeout(toast.h);
-  toast.h = setTimeout(() => { t.className = ''; }, 6000);
+  toast.h = setTimeout(() => { t.className = ''; }, Math.max(6000, msg.length * 60)); // a whole drop's messages take longer to read
 }
 
 async function save() {
@@ -232,7 +233,7 @@ function render() {
     $('#mode').innerHTML = `<span class="dot ${esc(store.mode)}"></span>${esc(store.label)}${data.demo ? ' · <b>DEMO DATA</b>' : ''}${canWrite ? '' : ' · <b>READ-ONLY</b>'}`;
     banner();
     const C = calc();
-    $('#app').innerHTML = [tiles(C), data.show_uc ? ucStrip() : '', dutyPanel(), ordersPanel(), pointsPanel(C), benefitsPanel(C), evalsPanel(), profilePanel()].join('');
+    $('#app').innerHTML = [dropBox, tiles(C), data.show_uc ? ucStrip() : '', dutyPanel(), ordersPanel(), pointsPanel(C), benefitsPanel(C), evalsPanel(), profilePanel()].join('');
     for (const d of document.querySelectorAll('details[data-key]')) {
       d.addEventListener('toggle', () => { ui[d.dataset.key] = d.open; try { sessionStorage.setItem('ui', JSON.stringify(ui)); } catch { /* private mode */ } });
     }
@@ -246,6 +247,9 @@ function render() {
 
 const panel = (key, title, body, open = true) =>
   `<details class="panel" data-key="${esc(key)}" ${(ui[key] ?? open) ? 'open' : ''}><summary><h2>${title}</h2></summary><div class="body">${body}</div></details>`;
+
+const dropBox = `<div class="drop"><b>Drop any Navy document anywhere on this page</b> — LES, orders, signature page, eval, funeral honors sheet — or <label class="link">choose files<input type="file" data-pick="any" accept="application/pdf" multiple hidden></label>.
+  <div class="muted small">Read on this device only. You check order fields before saving. Signature pages attach to their order.</div></div>`;
 
 function tiles(C) {
   const g = C.gi.now, r = C.retire.yes;
@@ -298,9 +302,6 @@ function dutyPanel() {
   const sched = data.schedule.filter(s => s.date > t);
   const planned = plannedDrillPts(data, t);
   const body = `
-    <div class="drop" data-drop="les"><b>Import LES</b> — drop myPay LES PDFs here or <label class="link">choose files<input type="file" data-pick="les" accept="application/pdf" multiple hidden></label>.
-      <span class="muted small">Read on this device only.</span></div>
-    <div class="drop" data-drop="funeral"><b>Funeral honors documents</b> — drop assignment sheets or after-action reports here or <label class="link">choose files<input type="file" data-pick="funeral" accept="application/pdf" multiple hidden></label>.</div>
     ${open.length ? `<div class="alerts">${open.map(a => `<div class="alert">⚠ ${alertText(a)} <button class="link" data-act="dismiss" data-id="${esc(a.id)}">dismiss</button></div>`).join('')}</div>` : ''}
     ${data.les.length ? `<h3>Pay statements</h3><table class="grid"><thead><tr><th>Check date</th><th>Net</th><th>Paid</th><th></th></tr></thead><tbody>
       ${[...data.les].sort((a, b) => (a.chk_date < b.chk_date ? 1 : -1)).map(l => {
@@ -338,7 +339,6 @@ function ordersPanel() {
   const unsigned = data.orders.filter(o => o.start && o.end && orderStatus(o, t) === 'completed' && o.type !== ELST && !o.sig && o.end >= addDays(t, -730));
   const conf = d.confidence ? Object.entries(d.confidence).filter(([, v]) => v !== 'high').map(([k, v]) => `${k}: ${v}`).join(', ') : '';
   const body = `
-    <div class="drop" data-drop="orders"><b>Read orders from a PDF</b> — drop it here or <label class="link">choose files<input type="file" data-pick="orders" accept="application/pdf" multiple hidden></label>. You check the fields before saving. Signature pages are attached to their order.</div>
     ${unsigned.length ? `<div class="alerts"><div class="alert">⚠ No signed copy attached for completed orders: ${unsigned.map(o => `${esc(typeName(o.type))} ${fmt(o.start)}–${fmt(o.end)}`).join('; ')}. Attach the endorsed signature page so you can prove the orders were completed.</div></div>` : ''}
     <form class="orderform" data-form="order">
       <h3>${editOrderId ? 'Edit order' : orderDraft ? 'Check the fields read from the PDF, then save' : 'Add an order'}</h3>
@@ -428,7 +428,6 @@ function evalsPanel() {
   const undated = data.evals.some(e => !e.period_from || !e.period_to);
   const body = `<form class="row" data-form="eval"><input name="label" maxlength="120" placeholder="e.g. Periodic eval (FITREP/EVAL)" aria-label="Label">
       <label class="btn">Choose PDFs<input type="file" name="file" accept="application/pdf" multiple hidden></label><button>Save eval</button></form>
-    <div class="drop small" data-drop="eval">…or drop eval PDFs here. The period is read from the PDF.</div>
     ${undated ? '<p class="warnline">Gaps may be wrong until every eval has both dates.</p>' : ''}
     <table class="grid"><thead><tr><th>From</th><th>To</th><th>Label</th><th></th></tr></thead><tbody>${rows.map(r => r[1]).join('')
       || '<tr><td colspan="4" class="muted">No evals stored.</td></tr>'}</tbody></table>`;
@@ -467,7 +466,6 @@ async function importLesFiles(files) {
     try {
       await checkPdf(f);
       const text = await pdfToText(f);
-      if (!isLes(text)) { msgs.push(`${f.name}: not an LES`); continue; }
       const sha = await sha256(f);
       const chk = parseLes(text).chk_date;
       const path = await freePath(store, `LES/${chk.slice(0, 4) || 'undated'}/LES ${chk || 'undated'}.pdf`);
@@ -477,11 +475,11 @@ async function importLesFiles(files) {
       msgs.push(`LES ${fmt(s.chk_date)}: ${s.paid_items} paid${s.added ? `, ${s.added} funeral added` : ''}${s.added_drill ? `, ${s.added_drill} drill periods added` : ''}${s.ranges ? `, ${plural(s.ranges, 'order range')}` : ''}${s.unmatched ? `, ${plural(s.unmatched, 'alert')}` : ''}${s.no_pay ? ' (no pay this period)' : ''}`);
     } catch (e) { data = before; msgs.push(`${f.name}: could not read (${e.message})`); }
   }
-  await commit(msgs.join(' · '));
+  await commit();
+  return [msgs.join(' · ')];
 }
 
 function openOrderDraft(f, text) {
-  if (isDd214(text)) return toast('That looks like a DD-214, not orders.', true);
   const [c, w] = parseOrders(text);
   orderDraft = { ...c, warnings: w, early_retire_counts: 'unknown', sdn: ordersSdn(text) };
   pendingOrderFile = f;
@@ -497,22 +495,15 @@ async function attachSig(o, f) {
   o.sig = p;
 }
 
-// Signature pages are attached to their order; an orders PDF fills the form for checking (one at a time).
-async function importOrderFiles(files) {
+// Signature pages are attached to their order.
+async function importSigFiles(files) {
   const msgs = [];
-  let plain = null, others = 0, attached = 0;
+  let attached = 0;
   for (const f of files) {
     const before = structuredClone(data); // each file is all-or-nothing
     try {
       await checkPdf(f);
       const text = await pdfToText(f);
-      if (!isSigPage(text)) {
-        if (files.length === 1) return openOrderDraft(f, text);
-        if (isDd214(text)) msgs.push(`${f.name}: looks like a DD-214, not orders`);
-        else if (plain) others++;
-        else plain = [f, text];
-        continue;
-      }
       const p = parseSig(text), id = matchOrder(data.orders, p), o = id && byId(data.orders, id);
       if (!o) { msgs.push(`${f.name}: no order matches this signature page. Add the order first.`); continue; }
       const name = `${typeName(o.type)} ${fmt(o.start)}`.trim();
@@ -525,9 +516,7 @@ async function importOrderFiles(files) {
     } catch (e) { data = before; msgs.push(`${f.name}: could not read (${e.message})`); }
   }
   if (attached) await commit();
-  if (plain) openOrderDraft(...plain);
-  if (others) msgs.push(`Check this order first, then drop the other ${plural(others, 'orders file')} one at a time.`);
-  if (msgs.length) toast(msgs.join(' · '));
+  return [msgs.join(' · '), !attached];
 }
 
 async function importFuneralFiles(files) {
@@ -538,9 +527,7 @@ async function importFuneralFiles(files) {
     try {
       await checkPdf(f);
       const text = await pdfToText(f);
-      if (!text.trim()) { msgs.push(`${f.name}: no readable text (a scan?), nothing saved`); continue; }
       const p = parseFuneral(text);
-      if (!p.kind) { msgs.push(`${f.name}: not recognized as a funeral honors document, nothing saved`); continue; }
       let d = data.duty.filter(x => x.kind === 'funeral' && x.date === p.date).sort((a, b) => a.id - b.id)[0];
       const added = !d;
       if (d) {
@@ -565,8 +552,8 @@ async function importFuneralFiles(files) {
       msgs.push(`Funeral ${fmt(p.date)}: ${added ? 'added' : 'document attached'}`);
     } catch (e) { data = before; msgs.push(`${f.name}: could not read (${e.message})`); }
   }
-  if (saved) await commit(msgs.join(' · '));
-  else toast(msgs.join(' · '), true);
+  if (saved) await commit();
+  return [msgs.join(' · '), !saved];
 }
 
 async function openPath(p) {
@@ -600,9 +587,62 @@ async function saveEvals(files, label = '') { // a typed label is only used for 
   }
   if (saved) msgs.unshift(`${plural(saved, 'eval')} saved`);
   if (undated.length) msgs.push(`type in the dates for ${undated.join(', ')} (not found in the PDF)`);
-  if (saved) await commit(msgs.join(' · '));
-  else toast(msgs.join(' · '), true);
+  if (saved) await commit();
+  return [msgs.join(' · '), !saved];
 }
+
+// ---------------- any dropped or chosen file ----------------
+// Asks what to do with a file that couldn't be identified: 'orders', 'eval' or '' (skip, also Escape).
+function askKind(name) {
+  const d = $('#kind-dlg');
+  $('#kind-h').textContent = `Can't tell what ${name} is.`;
+  d.returnValue = '';
+  d.showModal();
+  return new Promise(res => d.addEventListener('close', () => res(d.returnValue), { once: true }));
+}
+
+// Work out what each file is, then take that kind's usual import path. All messages end up in one toast.
+async function importFiles(files) {
+  const found = { sig: [], les: [], eval: [], funeral: [], orders: [], dd214: [], unknown: [] };
+  const texts = new Map(), msgs = [];
+  let ok = false;
+  for (const f of files) {
+    if (/\.zip$/i.test(f.name)) { msgs.push(`${f.name}: only PDFs can be dropped here. To restore a backup .zip, use Restore.`); continue; }
+    try {
+      await checkPdf(f);
+      texts.set(f, await pdfToText(f));
+      found[docKind(texts.get(f)) || 'unknown'].push(f);
+    } catch (e) { msgs.push(e.message.startsWith(f.name) ? e.message : `${f.name}: could not read (${e.message})`); }
+  }
+  const step = async (list, fn) => { // one group failing (e.g. a save error) doesn't stop the others or lose their messages
+    if (!list.length) return;
+    try {
+      const [msg, bad] = await fn(list);
+      if (msg) msgs.push(msg);
+      ok ||= !bad;
+    } catch (e) { console.error(e); revert(); render(); msgs.push(e.message); }
+  };
+  await step(found.les, importLesFiles);
+  await step(found.sig, importSigFiles);
+  await step(found.funeral, importFuneralFiles);
+  await step(found.eval, saveEvals);
+  msgs.push(...found.dd214.map(f => `${f.name}: looks like a DD-214, not orders`));
+  for (const f of found.unknown) {
+    const choice = await askKind(f.name);
+    if (choice === 'orders') found.orders.push(f);
+    else if (choice === 'eval') await step([f], saveEvals);
+    else msgs.push(`${f.name}: skipped, nothing saved`);
+  }
+  if (found.orders.length) { // last, because it opens the form
+    const [first, ...others] = found.orders;
+    openOrderDraft(first, texts.get(first));
+    ok = true;
+    if (others.length) msgs.push(`Check this order first, then drop the other ${plural(others.length, 'orders file')} one at a time.`);
+  }
+  if (msgs.length) toast(msgs.join(' · '), !ok);
+}
+let importing = Promise.resolve(); // one drop at a time: the next one waits instead of interleaving
+const queueImport = files => (importing = importing.then(() => run(() => importFiles(files))));
 
 async function deleteFiles(paths) { // after the data change is saved; a leftover file is harmless, a missing one isn't
   for (const p of paths) await store.deleteFile(p).catch(e => console.warn('could not delete', p, e));
@@ -666,6 +706,7 @@ const actions = {
     $('#backup-dlg').showModal();
   },
   'backup-close'() { $('#backup-dlg').close(); },
+  'kind-choose'(el) { $('#kind-dlg').close(el.value); },
   async 'download-zip'() { download(await exportZip(store, data), `navy-tracker-backup-${todayIso()}.zip`); },
   async 'backup-folder'() {
     let h;
@@ -824,7 +865,7 @@ document.addEventListener('submit', e => {
     } else if (form.dataset.form === 'eval') {
       const files = [...form.querySelector('input[type=file]').files];
       if (!files.length) return toast('Choose a PDF', true);
-      await saveEvals(files, f.label.trim());
+      toast(...await saveEvals(files, f.label.trim()));
     }
   });
 });
@@ -843,6 +884,7 @@ document.addEventListener('change', e => {
     return;
   }
   if (!data && kind !== 'restore') return;
+  if (kind === 'pick') { if (files.length) queueImport(files); return; }
   run(async () => {
     if (kind === 'restore' && files[0]) {
       await restoreZip(files[0]);
@@ -858,10 +900,6 @@ document.addEventListener('change', e => {
       if (other && !confirm(`This signature page's SDN belongs to a different order (${typeName(other.type)} ${fmt(other.start)}). Attach it here anyway?`)) return;
       await attachSig(o, files[0]);
       await commit('Signed copy attached');
-    } else if (kind === 'pick') {
-      if (el.dataset.pick === 'les' && files.length) await importLesFiles(files);
-      if (el.dataset.pick === 'orders' && files.length) await importOrderFiles(files);
-      if (el.dataset.pick === 'funeral' && files.length) await importFuneralFiles(files);
     } else if (kind === 'field') {
       const [a, b] = el.dataset.field.split('.');
       const v = el.type === 'checkbox' ? el.checked : el.type === 'number' ? num(el.value) ?? '' : el.value;
@@ -892,27 +930,23 @@ document.addEventListener('change', e => {
   });
 });
 
-// drag and drop
-document.addEventListener('dragover', e => { const z = e.target.closest('[data-drop]'); if (z) { e.preventDefault(); z.classList.add('over'); } });
-document.addEventListener('dragleave', e => { const z = e.target.closest('[data-drop]'); if (z) z.classList.remove('over'); });
-document.addEventListener('drop', e => {
-  const z = e.target.closest('[data-drop]');
-  if (!z) return;
-  e.preventDefault();
-  z.classList.remove('over');
+// drag and drop: anywhere on the page
+const isFileDrag = e => !!e.dataTransfer?.types.includes('Files');
+const highlight = on => document.body.classList.toggle('dragging', on);
+window.addEventListener('dragenter', e => { if (isFileDrag(e)) { e.preventDefault(); highlight(true); } });
+window.addEventListener('dragover', e => { e.preventDefault(); if (isFileDrag(e)) highlight(true); });
+window.addEventListener('dragleave', e => { if (!e.relatedTarget) highlight(false); }); // left the window
+window.addEventListener('dragend', () => highlight(false));
+window.addEventListener('keydown', e => { if (e.key === 'Escape') highlight(false); });
+window.addEventListener('drop', e => {
+  e.preventDefault(); // a drop never navigates away from the app
+  highlight(false);
+  if (!isFileDrag(e)) return;
   if (!canWrite) return toast(READ_ONLY_MSG, true);
   if (!store || !data) return toast('Choose where to store your data first.', true);
-  const files = [...e.dataTransfer.files].filter(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
-  if (!files.length) return toast('Drop PDF files', true);
-  run(async () => {
-    if (z.dataset.drop === 'les') await importLesFiles(files);
-    else if (z.dataset.drop === 'orders') await importOrderFiles(files);
-    else if (z.dataset.drop === 'funeral') await importFuneralFiles(files);
-    else if (z.dataset.drop === 'eval') await saveEvals(files);
-  });
+  const files = [...e.dataTransfer.files];
+  if (files.length) queueImport(files);
 });
-window.addEventListener('dragover', e => e.preventDefault()); // a missed drop never navigates away from the app
-window.addEventListener('drop', e => e.preventDefault());
 
 // Nothing fails silently
 window.addEventListener('error', e => { if (!/ResizeObserver loop/.test(e.message)) toast(`Something went wrong: ${e.message}`, true); }); // charts' resize notices are harmless
