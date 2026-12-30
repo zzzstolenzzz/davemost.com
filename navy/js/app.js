@@ -98,6 +98,31 @@ async function start() {
   renderSetup(r);
 }
 
+// Restore a backup .zip into the current store. Chosen before storage was set up: it waits here until that is done.
+let pendingRestore = null;
+async function restoreZip(file) {
+  const { data: d, files: pdfs, skipped } = await readZip(file);
+  if (!confirm(`Restore this backup (${plural(d.les.length, 'LES')}, ${plural(d.orders.length, 'order')}, ${plural(pdfs.length, 'PDF')})? It replaces the tracker's current data.`)) return;
+  const old = trackedPaths(data), mine = new Set(old), moved = new Map();
+  for (const [p, b] of pdfs) { // never overwrite a file the tracker didn't create: use a free name instead
+    const q = !mine.has(p) && (await store.exists(p)) ? await freePath(store, p) : p;
+    await store.putFile(q, b);
+    if (q !== p) moved.set(p, q);
+  }
+  remapFiles(d, moved);
+  data = d;
+  await save();
+  const keep = new Set(trackedPaths(data));
+  await deleteFiles(old.filter(p => !keep.has(p)));
+  render();
+  toast(`Backup restored${moved.size ? `; ${plural(moved.size, 'file')} saved under a new name so nothing was overwritten` : ''}${skipped ? `; ${plural(skipped, 'unusable file')} skipped` : ''}`);
+}
+async function restorePending() {
+  const f = pendingRestore;
+  pendingRestore = null;
+  if (f) await restoreZip(f);
+}
+
 async function reload() {
   try {
     const raw = await store.load();
@@ -143,6 +168,7 @@ function renderSetup(r) {
   $('#banner').innerHTML = '';
   $('#app').innerHTML = `<section class="panel setup">
     <h2>Where should your records live?</h2>
+    ${pendingRestore ? `<p><b>Backup ready: ${esc(pendingRestore.name)}</b>. Choose where to keep your records and it will be restored there.</p>` : ''}
     ${r.reconnect ? `<p>Your records are in the folder <b>${esc(r.reconnect.name)}</b>. The browser needs your OK to open it again.</p>
       <p><button class="primary" data-act="reconnect">Reconnect folder</button> <button data-act="pick">Choose a different folder</button></p>` : `
     <p><b>Recommended: a new, empty folder on your computer</b> (for example Documents/Navy Tracker). Don't reuse a folder that already holds your Navy PDFs. Your data is saved there as <code>data.json</code>
@@ -472,7 +498,10 @@ function remapFiles(d, moved) {
 }
 
 const actions = {
-  async pick() {
+  restore() { $('#restore-fs').hidden = !fsSupported(); $('#restore-dlg').showModal(); },
+  'restore-close'() { $('#restore-dlg').close(); },
+  async 'restore-folder'(el) { $('#restore-dlg').close(); await actions.pick(el, true); },
+  async pick(el, mustExist = false) { // mustExist: restoring, so an empty or wrong folder is refused instead of set up
     let h;
     try { h = await chooseFolder(); } catch (e) {
       if (e.name === 'AbortError' || /already active/i.test(e.message)) return; // cancelled, or the picker is already open
@@ -481,6 +510,7 @@ const actions = {
     }
     const s = new FsStore(h);
     const existing = await s.load();
+    if (mustExist && !existing) return toast(`"${h.name}" has no tracker records (no data.json). Pick the folder you used before, or restore a backup .zip.`, true);
     if (existing) {
       if (hasRealData() && !confirm(`"${h.name}" already has tracker data (data.json). Open it? Your current data stays where it is and isn't copied over.`)) return;
     } else {
@@ -494,9 +524,10 @@ const actions = {
     await useFolder(h);
     await useStore(s, carry);
     toast('Using folder ' + h.name);
+    await restorePending();
   },
-  async reconnect() { await useStore(await reconnect(start.pending.reconnect)); },
-  async 'use-browser'() { await useStore(await useBrowser()); },
+  async reconnect() { await useStore(await reconnect(start.pending.reconnect)); await restorePending(); },
+  async 'use-browser'() { await useStore(await useBrowser()); await restorePending(); },
   async regrant() {
     if ((await store.dir.requestPermission({ mode: 'readwrite' })) !== 'granted') return toast('Permission to the folder was not granted.', true);
     saveError = null;
@@ -589,7 +620,7 @@ const actions = {
   open(el) { return openPath(el.dataset.path); },
 };
 const READ_ONLY_OK = new Set(['open', 'backup', 'adt-edit', 'order-cancel', 'pick', 'reconnect', 'use-browser', 'regrant']);
-const NO_DATA_OK = new Set(['pick', 'reconnect', 'use-browser', 'demo', 'clear']);
+const NO_DATA_OK = new Set(['restore', 'restore-close', 'restore-folder', 'pick', 'reconnect', 'use-browser', 'demo', 'clear']);
 
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
@@ -654,25 +685,16 @@ document.addEventListener('change', e => {
   const files = el.files ? [...el.files] : [];
   if (el.type === 'file') el.value = ''; // the same file can be chosen again
   if (!canWrite) { toast(READ_ONLY_MSG, true); render(); return; }
-  if (!store) return toast('Choose where to store your data first.', true);
+  if (kind === 'restore') $('#restore-dlg').close();
+  if (!store) {
+    if (kind !== 'restore') return toast('Choose where to store your data first.', true);
+    if (files[0] && start.pending) run(async () => { await readZip(files[0]); pendingRestore = files[0]; renderSetup(start.pending); }); // checked now, restored once storage is chosen
+    return;
+  }
   if (!data && kind !== 'restore') return;
   run(async () => {
     if (kind === 'restore' && files[0]) {
-      const { data: d, files: pdfs, skipped } = await readZip(files[0]);
-      if (!confirm(`Restore this backup (${plural(d.les.length, 'LES')}, ${plural(d.orders.length, 'order')}, ${plural(pdfs.length, 'PDF')})? It replaces the tracker's current data.`)) return;
-      const old = trackedPaths(data), mine = new Set(old), moved = new Map();
-      for (const [p, b] of pdfs) { // never overwrite a file the tracker didn't create: use a free name instead
-        const q = !mine.has(p) && (await store.exists(p)) ? await freePath(store, p) : p;
-        await store.putFile(q, b);
-        if (q !== p) moved.set(p, q);
-      }
-      remapFiles(d, moved);
-      data = d;
-      await save();
-      const keep = new Set(trackedPaths(data));
-      await deleteFiles(old.filter(p => !keep.has(p)));
-      render();
-      toast(`Backup restored${moved.size ? `; ${plural(moved.size, 'file')} saved under a new name so nothing was overwritten` : ''}${skipped ? `; ${plural(skipped, 'unusable file')} skipped` : ''}`);
+      await restoreZip(files[0]);
     } else if (kind === 'sig' && files[0]) {
       const o = byId(data.orders, el.dataset.id);
       if (!o) throw new Error('That order no longer exists.');
