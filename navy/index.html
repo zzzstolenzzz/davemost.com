@@ -9,7 +9,7 @@
 <meta name="referrer" content="no-referrer">
 <title>Navy Reserve Career Tracker</title>
 <meta name="description" content="Free, private Navy Reserve career tracker: retirement points, good years, LES pay matching, orders, GI Bill tier and retired-pay age. Runs entirely in your browser.">
-<meta name="theme-color" content="#0b1a2e">
+<meta name="theme-color" content="#0b0e14">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -20,16 +20,16 @@
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="anchor" aria-hidden="true">⚓</span> Navy Reserve Career Tracker</div>
+  <div class="brand"><span class="visor" aria-hidden="true"></span> Navy Reserve Career Tracker</div>
   <div class="mode" id="mode" title="Where your data is stored">Loading…</div>
   <nav class="actions">
-    <button data-act="backup" title="Download a .zip, or back up automatically to a folder">Back up</button>
-    <button data-act="restore" title="Open your tracker folder or a backup .zip">Restore</button>
-    <button data-act="demo">Load demo data</button>
-    <button data-act="clear" class="danger">Clear all data</button>
+    <button class="btn" data-act="backup" title="Download a .zip, or back up automatically to a folder">Back up</button>
+    <button class="btn" data-act="restore" title="Open your tracker folder or a backup .zip">Restore</button>
+    <button class="btn" data-act="demo">Load demo data</button>
+    <button class="btn danger" data-act="clear">Clear all data</button>
   </nav>
 </header>
-<dialog id="restore-dlg" class="panel" aria-labelledby="restore-h">
+<dialog id="restore-dlg" class="dlg" aria-labelledby="restore-h">
   <h2 id="restore-h">Restore your records</h2>
   <div id="restore-fs"><p>The folder you picked before (it has a <code>data.json</code> file in it):</p>
     <p><button class="primary" data-act="restore-folder">Open my tracker folder</button></p></div>
@@ -37,7 +37,7 @@
   <p><label class="btn">Choose a backup .zip<input type="file" id="restore-file" accept=".zip,application/zip" hidden></label></p>
   <p><button data-act="restore-close">Cancel</button></p>
 </dialog>
-<dialog id="backup-dlg" class="panel" aria-labelledby="backup-h">
+<dialog id="backup-dlg" class="dlg" aria-labelledby="backup-h">
   <h2 id="backup-h">Back up your records</h2>
   <p><button class="primary" data-act="download-zip">Download a .zip</button></p>
   <div id="backup-auto"><h3>Automatic backup</h3>
@@ -47,7 +47,7 @@
   <p id="backup-unsupported" class="muted small">Automatic backup needs Chrome or Edge on a computer.</p>
   <p><button data-act="backup-close">Close</button></p>
 </dialog>
-<dialog id="kind-dlg" class="panel" aria-labelledby="kind-h">
+<dialog id="kind-dlg" class="dlg" aria-labelledby="kind-h">
   <h2 id="kind-h"></h2>
   <p>What should it be saved as?</p>
   <p><button data-act="kind-choose" value="orders">Orders</button> <button data-act="kind-choose" value="eval">Eval</button>
@@ -61,7 +61,7 @@
   <p><a href="demo/LES-demo-2026-11.pdf">Sample LES (Nov)</a> ·
   <a href="demo/LES-demo-2026-08.pdf">Sample LES (Aug)</a> · <a href="demo/Orders-demo-ADT-school.pdf">Sample orders</a></p>
 </footer>
-<div id="toast" role="status" aria-live="polite"></div>
+<div id="toast" popover="manual" role="status" aria-live="polite"></div>
 <input type="file" id="sig-file" accept="application/pdf" hidden>
 </body>
 </html>

@@ -54,7 +54,7 @@ export function demoData() {
     '2027-06-05', '2027-06-06', '2027-08-07', '2027-08-08', '2027-09-11', '2027-09-12'].map(date => ({ date, periods: 2 }));
   return {
     version: 1, demo: true,
-    profile: { name: 'Jordan Sample (DEMO)', rate: 'E-6', birth_month: 4, birth_year: 1988, plan: 'BRS', high36: '', gi_used: 0, gi_transferred: 0, join_date: '2015-04-12', planned_adt_days_per_year: '' },
+    profile: { name: 'Jordan Sample (DEMO)', rate: 'E-6', birth_month: 4, birth_year: 1988, plan: 'BRS', high36: '', gi_used: 0, gi_transferred: 0, join_date: '2015-04-12', planned_adt_days_per_year: '', dependent_label: 'Demo Kid', dependent_grade: 9 },
     years, orders, duty, schedule, les: [], alerts: [], evals: [],
     adt_schools: [{ name: 'Cyber Defense Fundamentals', days: 12 }, { name: 'Joint Intel Planning', days: 10 }, { name: 'Leadership (LPO)', days: 5 }],
     uc_rate: null,

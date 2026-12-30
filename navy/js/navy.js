@@ -36,7 +36,7 @@ export const AT_TYPES = ['AT', 'E-AT'];
 export const TYPE_ALIASES = table({ 'Mobilization': 'Involuntary mobilization', 'Boot camp / A-School (ELST)': ELST });
 export const DEFAULT_PROFILE = {
   name: '', rate: 'E-6', birth_month: '', birth_year: '', plan: 'BRS', high36: '', gi_used: 0, gi_transferred: 0,
-  join_date: '', planned_adt_days_per_year: '',
+  join_date: '', planned_adt_days_per_year: '', dependent_label: '', dependent_grade: '',
 };
 
 const n_ = v => (typeof v === 'number' && !Number.isNaN(v) ? v : 0);
@@ -92,7 +92,7 @@ export function giTier(base, training = 0) {
   for (let x = 1; x < 2000; x++) if (giPct(tierDays(base + x, training)) > pct) { nxt = x; break; }
   return {
     base_days: base, training_days: training, total_with_training: total, addback_active: total >= GI_ADDBACK,
-    addback_in: Math.max(0, GI_ADDBACK - total), tier_days: tierDays(base, training), pct,
+    addback_in: Math.max(0, GI_ADDBACK - total), addback_base: Math.max(0, GI_ADDBACK - training), addback_pct: giPct(GI_ADDBACK), tier_days: tierDays(base, training), pct,
     next_pct: nxt ? giPct(tierDays(base + nxt, training)) : null, days_to_next: nxt,
   };
 }
@@ -240,15 +240,34 @@ export function compute(years, orders, profile, today = todayIso(), extra = 0) {
   const view = td => {
     const sum = k => orders.filter(o => orderCounts(o) === k).reduce((s, o) => s + giDays(o, td), 0);
     const base = sum('yes'), train = sum('training'), unv = sum('unverified');
-    return { ...giTier(base, train), unverified_days: unv, if_adt: giTier(base + unv, train) };
+    const iadtUnv = orders.filter(o => orderCounts(o) === 'training' && isUnverified(o)).reduce((s, o) => s + giDays(o, td), 0);
+    return { ...giTier(base, train), unverified_days: unv, if_adt: giTier(base + unv, train), iadt_unverified: iadtUnv };
   };
   const gi = { now: view(today), sched: view(null) };
   const left = Math.max(0, 36 - +(prof.gi_used || 0) - +(prof.gi_transferred || 0));
   const teb = prof.join_date ? addYears(prof.join_date, 6) : null;
+  const jd = prof.join_date;
+  const timeline = jd ? giTimeline(orders, jd, today, prof.planned_adt_days_per_year) : null;
+  const college = collegeTimeline(prof.dependent_grade, today);
+  const upcoming = orders.filter(o => orderStatus(o, today) === 'upcoming').map(o => o.note || o.command || o.start);
+  // points: AT/ADT days add 1 point per day to the anniversary year they fall in (orders after the last statement year)
+  const lastTo = done.map(y => y.to_date).sort().at(-1) || null;
+  const schedPoints = {};
+  for (const o of orders) {
+    if (!(jd && lastTo && o.start && o.end && o.start > lastTo)) continue;
+    for (let i = 0; i <= diffDays(o.start, o.end); i++) {
+      const x = addDays(o.start, i), k = annivLabel(x, jd);
+      schedPoints[k] ||= { done: 0, upcoming: 0 };
+      schedPoints[k][x > today ? 'upcoming' : 'done']++;
+    }
+  }
   return {
     years: rows, target: TARGET, good_years: good, total_points: ptsTd, final_points: pts, baseline_pts: BASELINE_PTS,
-    plan: prof.plan, mult_rate_pct: multRate * 100, high36, proj, retire,
-    gi: { ...gi, path: giPath(gi.now.training_days), entitlement_months: Math.round(left * 100) / 100 },
+    plan: prof.plan, mult_rate_pct: multRate * 100, high36, proj, retire, point_value: pointValues(orders),
+    gi: {
+      ...gi, path: giPath(gi.now.training_days), timeline, college: college ? { ...college, label: prof.dependent_label || 'Dependent' } : null,
+      upcoming, sched_points: schedPoints, conflicts: jd ? asoshConflicts(orders, jd) : [], entitlement_months: Math.round(left * 100) / 100,
+    },
     teb: { date: teb, eligible_now: !!(teb && today >= teb) },
   };
 }
@@ -266,6 +285,128 @@ export function pendingExtras(years, funerals, drills, training = [], nonpaid = 
     drill_pts: asOf ? drills.filter(([x]) => inside(x) && x > asOf).reduce((s, [, p]) => s + p, 0) : 0,
     as_of: asOf, blocked_drill: asOf ? 0 : dr,
   };
+}
+
+// Verified dated counting orders in an anniversary year that has untagged code-2 periods but overlapping none of them. Reported only.
+export function asoshConflicts(orders, join) {
+  const c2 = orders.filter(o => orderCounts(o) === 'unverified' && o.start && o.end);
+  const md = s => `${s.slice(5, 7)}/${s.slice(8, 10)}`;
+  const out = [];
+  for (const o of orders) {
+    if (orderCounts(o) !== 'yes' || isUnverified(o) || !(o.start && o.end)) continue;
+    const same = c2.filter(x => annivLabel(x.start, join) === annivLabel(o.start, join));
+    if (!same.length || same.some(x => x.start <= o.end && x.end >= o.start)) continue;
+    let near = same.filter(x => orderDays(x) === orderDays(o));
+    if (!near.length) near = same;
+    const span = x => `${md(x.start)}–${md(x.end)}/${x.end.slice(2, 4)}`;
+    out.push({
+      order_id: o.id ?? null,
+      msg: `${o.command || o.type} orders ${span(o)} don't match ASOSH; ASOSH has a ${near.map(x => `${orderDays(x)}-day period ${span(x)}`).join('; ')} — possibly modified orders. Counting both would double-count.`,
+    });
+  }
+  return out;
+}
+
+// HS graduation (Jun), college start (Aug) and end (May, 4 years later) for a student now in `grade` (school year starts in August).
+export function collegeTimeline(grade, today) {
+  if (grade === null || grade === undefined || grade === '' || !(+grade >= 1 && +grade <= 12)) return null;
+  const grad = year(today) + (month(today) >= 8 ? 1 : 0) + 12 - Math.trunc(+grade);
+  return { hs_grad: `${grad}-06-01`, start: `${grad}-08-01`, end: `${grad + 4}-05-31` };
+}
+
+export const RETIRE_YEARS = 20;
+
+// GI Bill tier by date, from the join date to the earlier of 100% or join + 20 years. Actual through the last counted order
+// (or today); after that a steady `planned` qualifying ADT days a year (default: the average of the last 3 calendar years).
+export function giTimeline(orders, join, today, planned = null) {
+  const ev = new Map(), und = [0, 0];
+  for (const o of orders) {
+    const k = orderCounts(o);
+    if (k !== 'yes' && k !== 'training') continue;
+    const i = k === 'yes' ? 0 : 1;
+    if (o.start && o.end) {
+      for (let x = maxIso(o.start, GI_START); x <= o.end; x = addDays(x, 1)) {
+        if (!ev.has(x)) ev.set(x, [0, 0]);
+        ev.get(x)[i] += 1;
+      }
+    } else und[i] += Math.trunc(n_(o.days));
+  }
+  let recent = 0;
+  for (const [x, v] of ev) if (year(x) >= year(today) - 2 && year(x) <= year(today)) recent += v[0];
+  const defaultRate = +(recent / 3).toFixed(1);
+  const rate = planned === null || planned === undefined || planned === '' ? defaultRate : +planned;
+  const actualEnd = [...ev.keys()].reduce(maxIso, today);
+  const end = addDays(addYears(join, RETIRE_YEARS), -1);
+  let [base, train] = und, acc = 0, elstPct = null, prev = '', x = join;
+  const pts = [], ms = {};
+  while (x <= end) {
+    if (x <= actualEnd) {
+      const [a, b] = ev.get(x) || [0, 0];
+      base += a;
+      train += b;
+    } else {
+      acc += rate / 365;
+      const whole = Math.trunc(acc);
+      if (whole > 0) { base += whole; acc -= whole; }
+    }
+    const pct = giPct(tierDays(base, train));
+    for (const m of [50, 60, 70, 80, 90, 100]) if (pct >= m && !(m in ms)) ms[m] = x;
+    if (train && base + train >= GI_ADDBACK && !('elst' in ms)) { ms.elst = x; elstPct = pct; }
+    if (`${base},${train}` !== prev) {
+      pts.push([x, base, train, pct, giPct(base)]);
+      prev = `${base},${train}`;
+    }
+    if (pct >= 100) break;
+    x = addDays(x, 1);
+  }
+  const last = minIso(x, end);
+  if (pts.length && pts.at(-1)[0] !== last) pts.push([last, base, train, pts.at(-1)[3], pts.at(-1)[4]]);
+  const milestones = [50, 60, 70, 'elst', 80, 90, 100].map(k => ({ key: k, date: ms[k] ?? null, projected: !!(k in ms && ms[k] > actualEnd), pct: k === 'elst' ? elstPct : k }));
+  return { start: join, end, actual_end: actualEnd, today, rate, default_rate: defaultRate, points: pts, milestones };
+}
+
+// Retired pay from `pts` points at high-36 `base`: 2% x pts/360 x base, per month / year / over LIFETIME_YEARS (no COLA).
+export function pointValue(pts, base, rate = 0.02) {
+  const m = rate * pts / 360 * base;
+  return { month: m, year: m * 12, life: m * 12 * LIFETIME_YEARS };
+}
+
+// What a point (and common activities) is worth. The last row is the latest ADT order.
+export function pointValues(orders) {
+  const rows = [['Per point', 1], ['Drill weekend', 4], ['2-week AT', MIN_AT]];
+  const adt = orders.filter(o => o.type === 'ADT' && orderDays(o) > 0 && o.start);
+  if (adt.length) {
+    const o = adt.reduce((a, b) => (b.start > a.start ? b : a));
+    rows.push([o.note || o.command || o.start, orderDays(o)]);
+  }
+  return {
+    years: LIFETIME_YEARS,
+    rows: rows.map(([label, points]) => ({ label, points, ...Object.fromEntries(['E-6', 'O-3', 'O-3E'].map(g => [g, pointValue(points, PAY_2026[g])])) })),
+  };
+}
+
+// Where the points in `total` come from (the four top cards). Any difference shows as 'Other / unattributed'.
+export function pointsBreakout(years, orders, funerals, drills, total, today = todayIso(), training = [], nonpaid = []) {
+  const ex = pendingExtras(years, funerals, drills, training, nonpaid);
+  const days = f => orders.filter(o => f(typ(o))).reduce((s, o) => s + daysToDate(o, today), 0);
+  const at = days(t => AT_TYPES.includes(t));
+  const school = days(t => t === 'ADT – school');
+  const adt = days(t => (ORDER_TYPES[t] || ['', ''])[1] === 'yes' && t !== 'ADT – school');
+  const [ys, diffs] = asoshShortfalls(years, orders, today);
+  const s = k => ys.reduce((t, y) => t + n_(y[k]), 0);
+  const sum = a => a.reduce((t, [, p]) => t + p, 0);
+  const idt = s('drills') + ex.drill_pts;
+  const rows = [['idt', 'IDT drills', idt, idt], ['funeral', 'Funeral honors', sum(funerals), ex.funeral_pts],
+    ['training', 'FH training', sum(training), ex.training_pts], ['at', 'AT / E-AT', at, at], ['school', 'Schools (ADT-school)', school, school],
+    ['adt', 'ADT / active orders', adt, adt], ['iadt', 'IADT (boot camp / A-school)', days(t => t === ELST), s('active_duty_pts')],
+    ['corr', 'Correspondence courses', null, s('corr_courses')], ['member', 'Membership', null, s('membership')],
+    ['nonpaid', 'Non-paid', sum(nonpaid), ex.nonpaid_pts]];
+  const other = total - rows.reduce((t, r) => t + r[3], 0);
+  if (other) rows.push(['other', 'Other / unattributed', null, other]);
+  const out = rows.map(([key, label, count, points]) => ({ key, label, count, points }));
+  const p = Object.fromEntries(out.map(r => [r.key, r.points]));
+  const groups = { reserve: p.idt + p.at + p.member + p.nonpaid, funeral: p.funeral + p.training, active: p.iadt + p.school + p.adt + p.corr, other: p.other || 0 };
+  return { rows: out, total, as_of: ex.as_of, groups, asosh_short: diffs.map(([lab, pts]) => ({ year: `FY${lab.slice(2)}`, pts })) };
 }
 
 // ---------- drills ----------
@@ -302,34 +443,56 @@ export function plannedDrillPts(data, today = todayIso()) {
 export const nextId = arr => arr.reduce((m, x) => Math.max(m, x.id || 0), 0) + 1;
 
 // ---------- PA unemployment (UC) week ----------
-// Last completed Sun-Sat week before today: paid-kind duty days, periods, and the per-period rate
-// (manual wins, else the latest LES's BASIC PAY / drill periods it paid).
+export const NOT_FULL_DAYS = ['Drill (IDT)', 'IDT travel', 'Funeral Honors', CODE2]; // order types that aren't paid full-time days
+
+// Last completed Sun-Sat week before `today`: duty days, periods, and the per-period rate (manual wins, else LES BASIC PAY /
+// paid drill periods, from the first LES on/after the week's end that paid drills, else the latest before it).
+// A day on orders earns the same as one drill period. Every day worked counts as 8 hours.
 export function ucWeek(data, today, manualRate = null) {
   const end = addDays(today, -(((weekday(today) - 5 + 7) % 7) || 7)); // most recent Saturday strictly before today
   const start = addDays(end, -6);
+  const byStr = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   const days = [], seen = new Set();
-  for (const r of [...data.duty].sort((a, b) => (a.date + a.id < b.date + b.id ? -1 : 1))) {
+  for (const r of [...data.duty].sort((a, b) => byStr(a.date, b.date) || a.id - b.id)) {
     if (r.date < start || r.date > end || !['drill', 'funeral', 'training'].includes(r.kind)) continue;
     const n = r.kind === 'drill' ? (r.periods || 2) : 1;
     if (r.kind === 'drill') seen.add(r.date);
     days.push({ date: r.date, kind: r.kind, periods: n });
   }
   for (const s of data.schedule || []) if (s.date >= start && s.date <= end && !seen.has(s.date)) days.push({ date: s.date, kind: 'drill', periods: s.periods || 2 });
-  days.sort((a, b) => (a.date < b.date ? -1 : 1));
   const periods = days.reduce((t, d) => t + d.periods, 0);
+  const orders = [], onOrders = new Set();
+  const dated = (data.orders || []).filter(o => o.start && o.end && o.start <= end && o.end >= start).sort((a, b) => byStr(a.start, b.start) || a.id - b.id);
+  for (const r of dated) {
+    const fresh = [];
+    for (let x = maxIso(r.start, start); x <= minIso(r.end, end); x = addDays(x, 1)) if (!onOrders.has(x)) fresh.push(x);
+    if (NOT_FULL_DAYS.includes(r.type) || !fresh.length) continue;
+    for (const x of fresh) onOrders.add(x);
+    const name = [r.type, r.command].filter(Boolean).join(' ');
+    orders.push({ name, start: fresh[0], end: fresh.at(-1), days: fresh.length });
+    days.push(...fresh.map(x => ({ date: x, kind: name, periods: 1, order: true })));
+  }
+  days.sort((a, b) => byStr(a.date, b.date));
+  const units = periods + onOrders.size, worked = new Set(days.map(d => d.date)).size;
   let rate = null, src = null, lesDate = null;
   if (manualRate) { rate = +manualRate; src = 'manual'; } else {
-    for (const l of [...data.les].sort((a, b) => (a.chk_date === b.chk_date ? b.id - a.id : a.chk_date < b.chk_date ? 1 : -1))) {
+    for (const l of [...data.les].sort((a, b) => byStr(b.chk_date, a.chk_date) || b.id - a.id)) {
+      if (rate !== null && l.chk_date < end) break;
       const bp = (l.parsed?.entitlements || []).find(x => String(x.type).toUpperCase().includes('BASIC PAY'))?.amount;
-      if (bp === undefined) continue;
+      if (bp === undefined || bp === null) continue;
       const pp = data.duty.filter(d => d.les_id === l.id && d.kind === 'drill').reduce((t, d) => t + (d.paid_periods || 0), 0);
-      if (pp > 0) { rate = Math.round(bp / pp * 100) / 100; src = 'les'; lesDate = l.chk_date; }
-      break; // most recent LES with BASIC PAY decides
+      if (pp > 0) {
+        rate = +(bp / pp).toFixed(2);
+        src = 'les';
+        lesDate = l.chk_date;
+        if (l.chk_date <= end) break;
+      }
     }
   }
   return {
-    week_start: start, week_end: end, days, periods, rate, rate_source: src, rate_les_date: lesDate, hours: periods * 4,
-    hourly: rate !== null ? Math.round(rate / 4 * 100) / 100 : null, total: rate !== null ? Math.round(periods * rate * 100) / 100 : null,
+    week_start: start, week_end: end, days, periods, rate, rate_source: src, rate_les_date: lesDate, orders, order_days: onOrders.size,
+    days_worked: worked, hours: worked * 8, daily: rate !== null && worked ? +(rate * units / worked).toFixed(2) : null,
+    total: rate !== null ? +(units * rate).toFixed(2) : null,
   };
 }
 

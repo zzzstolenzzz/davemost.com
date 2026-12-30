@@ -6,24 +6,23 @@
 //  - only one tab can edit at a time (Web Locks); a second tab is read-only
 import * as pdfjs from '../vendor/pdfjs/pdf.min.mjs';
 import { layoutText } from './pdftext.js';
-import { parseLes, mergeRanges } from './les-parse.js';
+import { parseLes } from './les-parse.js';
 import { parseOrders } from './orders-parse.js';
 import { isSigPage, parseSig, ordersSdn, sdnKey, matchOrder } from './sig-parse.js';
-import { parseEval, evalGaps } from './eval-parse.js';
+import { readEval } from './eval-parse.js';
 import { parseFuneral } from './funeral-parse.js';
 import { docKind } from './doc-kind.js';
 import * as auto from './auto-backup.js';
-import { importLes, repairRangeAlerts, lesPaidText } from './les-match.js';
-import {
-  compute, pendingExtras, drillWeekends, materializeDrills, ucWeek, plannedDrillPts, orderDays, orderStatus, orderCounts, isUnverified, nextId,
-  ORDER_TYPES, ELST, ELST_LABEL, AT_TYPES, TYPE_ALIASES, PAY_2026, TARGET, INACTIVE_CAP,
-} from './navy.js';
-import { diffDays, todayIso, fmt, addYears, addDays } from './dates.js';
+import { importLes, repairRangeAlerts } from './les-match.js';
+import { compute, pendingExtras, pointsBreakout, materializeDrills, ucWeek, orderCounts, nextId, ORDER_TYPES } from './navy.js';
+import { diffDays, todayIso, fmt, addDays, addYears } from './dates.js';
 import { openStore, chooseFolder, useFolder, FsStore, reconnect, useBrowser, freePath, safeName, fsSupported, IdbStore } from './storage.js';
 import { sanitize, blank, trackedPaths } from './schema.js';
 import { exportZip, readZip, download } from './backup.js';
 import { demoData } from './demo.js';
 import { drawCharts } from './charts.js';
+import { $, esc, plural, fmtDay, modal, fieldsHtml, dataTable, popToast } from './ui.js';
+import * as view from './views.js';
 
 if (window.top !== window.self) { // never run inside another site's frame (clickjacking)
   document.body.textContent = 'For your privacy this app does not run inside another page. Open it directly.';
@@ -31,19 +30,16 @@ if (window.top !== window.self) { // never run inside another site's frame (clic
 }
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
 
-const $ = s => document.querySelector(s);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const money = n => (n === null || n === undefined ? '—' : '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 }));
-const money2 = n => (n === null || n === undefined ? '—' : '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+const typeName = view.typeName;
 const num = v => (v === '' || v === null || v === undefined || Number.isNaN(+v) ? null : +v);
-const typeName = t => (t === ELST ? ELST_LABEL : t);
-const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const MAX_PDF_BYTES = 25e6;
 const READ_ONLY_MSG = 'Read-only: the tracker is open in another tab or window.';
 const FOLDER_BLOCKED = "This browser won't let the page use a folder (work computers often block this). Keep your records in browser storage instead, and back up often.";
 
 let store = null, data = null, lastSaved = null, canWrite = true, saveError = null;
-let pendingOrderFile = null, editOrderId = null, orderDraft = null, editAdt = false;
+let pendingOrderFile = null, editOrderId = null, orderDraft = null, orderDlg = null, editAdt = false;
+let ucBack = 0, fhDate = todayIso(); // weeks before the last completed one; the quick-add date
+const yrOpen = new Set(), evOpen = new Set(), dutyState = { sort: 2, dir: 1, f: ['', '', '', '', '', ''] };
 let orderQueue = [], heldSigs = []; // dropped orders ([file, text]) waiting for the form, and signature pages waiting for those orders
 let ui = {}; // open/closed panels only
 try { ui = JSON.parse(sessionStorage.getItem('ui') || '{}') || {}; } catch { ui = {}; }
@@ -52,6 +48,7 @@ function toast(msg, bad = false) {
   const t = $('#toast');
   t.textContent = msg;
   t.className = 'show' + (bad ? ' bad' : '');
+  popToast();
   clearTimeout(toast.h);
   toast.h = setTimeout(() => { t.className = ''; }, Math.max(6000, msg.length * 60)); // a whole drop's messages take longer to read
 }
@@ -111,6 +108,7 @@ function backupStatus() {
 
 async function start() {
   await claimTab();
+  await document.fonts.load("400 11px 'JetBrains Mono'").catch(() => {}); // the charts draw text once, so their font has to be there first
   let r;
   try { r = await openStore(); } catch { r = { store: new IdbStore() }; }
   if (r.store) return run(() => useStore(r.store));
@@ -204,9 +202,10 @@ function renderSetup(r) {
 function calc() {
   const t = todayIso();
   const pick = k => data.duty.filter(d => d.kind === k && (k !== 'drill' || d.date <= t)).map(d => [d.date, d.periods || 1]);
-  const ex = pendingExtras(data.years, pick('funeral'), pick('drill'), pick('training'), pick('nonpaid'));
-  const c = compute(data.years, data.orders, data.profile, t, ex.funeral_pts + ex.drill_pts + ex.training_pts + ex.nonpaid_pts);
-  return { ...c, extras: ex };
+  const funeral = pick('funeral'), drill = pick('drill'), training = pick('training'), nonpaid = pick('nonpaid');
+  const ex = pendingExtras(data.years, funeral, drill, training, nonpaid);
+  const C = compute(data.years, data.orders, data.profile, t, ex.funeral_pts + ex.drill_pts + ex.training_pts + ex.nonpaid_pts);
+  return { C, B: pointsBreakout(data.years, data.orders, funeral, drill, C.total_points, t, training, nonpaid) };
 }
 
 const lesById = id => data.les.find(l => l.id === id);
@@ -228,17 +227,32 @@ function banner() {
   $('#banner').innerHTML = out.join('');
 }
 
+const dropBox = `<p class="drop">Drop Navy PDFs anywhere on this page (LES, orders, signature page, eval, funeral honors), or <label class="link">choose files<input type="file" data-pick="any" accept="application/pdf" multiple hidden></label>.</p>`;
+const showAt = () => { try { return localStorage.getItem('navy-show-at') === '1'; } catch { return false; } };
+
 function render() {
   if (!data || !store) return;
   try {
     $('#mode').innerHTML = `<span class="dot ${esc(store.mode)}"></span>${esc(store.label)}${data.demo ? ' · <b>DEMO DATA</b>' : ''}${canWrite ? '' : ' · <b>READ-ONLY</b>'}`;
     banner();
-    const C = calc();
-    $('#app').innerHTML = [dropBox, tiles(C), data.show_uc ? ucStrip() : '', dutyPanel(), ordersPanel(), pointsPanel(C), benefitsPanel(C), evalsPanel(), profilePanel()].join('');
+    const t = todayIso(), { C, B } = calc();
+    const scrolled = [...document.querySelectorAll('.dcol')].map(e => e.scrollTop);
+    $('#app').innerHTML = [
+      dropBox, view.tiles(data, C, B), data.show_uc ? view.ucStrip(ucWeek(data, addDays(t, -7 * ucBack), data.uc_rate), ucBack) : '',
+      view.dutyPanel(data, ui, fhDate), view.evalsPanel(data, evOpen), view.pathPanel(C), view.ordersPanel(data, C, ui, showAt(), t),
+      view.chartsGrid(), view.yearsPanel(data, C, B, yrOpen, t), view.benefits(data, C, editAdt), view.rules(ui), view.profilePanel(data), view.footer(C),
+    ].join('');
+    for (const e of document.querySelectorAll('.gib-seg')) e.style.width = e.dataset.w + '%';
+    const duty = view.dutyTable(data, t);
+    dataTable($('#duty'), duty.cols, duty.rows, duty.row, dutyState);
+    document.querySelectorAll('.dcol').forEach((e, i) => { e.scrollTop = scrolled[i] || 0; });
+    splitter();
     for (const d of document.querySelectorAll('details[data-key]')) {
-      d.addEventListener('toggle', () => { ui[d.dataset.key] = d.open; try { sessionStorage.setItem('ui', JSON.stringify(ui)); } catch { /* private mode */ } });
+      const was = d.open; // drawing an open box fires 'toggle' too: only the user's own clicks are remembered
+      d.addEventListener('toggle', () => { if (d.open === was && ui[d.dataset.key] === undefined) return; ui[d.dataset.key] = d.open; try { sessionStorage.setItem('ui', JSON.stringify(ui)); } catch { /* private mode */ } });
     }
-    drawCharts(C);
+    const first = data.orders.filter(o => o.start && orderCounts(o) === 'yes').map(o => +o.start.slice(0, 4)).sort()[0];
+    drawCharts(C, first, view.svcYearOf(data));
   } catch (e) {
     console.error(e);
     $('#app').innerHTML = `<section class="panel setup"><h2>Something went wrong showing your data</h2><p>${esc(e.message)}</p>
@@ -246,217 +260,111 @@ function render() {
   }
 }
 
-const panel = (key, title, body, open = true) =>
-  `<details class="panel" data-key="${esc(key)}" ${(ui[key] ?? open) ? 'open' : ''}><summary><h2>${title}</h2></summary><div class="body">${body}</div></details>`;
-
-const dropBox = `<div class="drop"><b>Drop any Navy document anywhere on this page</b> — LES, orders, signature page, eval, funeral honors sheet — or <label class="link">choose files<input type="file" data-pick="any" accept="application/pdf" multiple hidden></label>.
-  <div class="muted small">Read on this device only. You check order fields before saving. Signature pages attach to their order.</div></div>`;
-
-function tiles(C) {
-  const g = C.gi.now, r = C.retire.yes;
-  const age = m => `${Math.floor(m / 12)}${m % 12 ? ` y ${m % 12} m` : ''}`;
-  const adtTotal = data.adt_schools.reduce((t, s) => t + (+s.days || 0), 0);
-  const pay = C.proj.pay.find(p => p.grade === data.profile.rate);
-  const logged = C.extras.funeral_pts + C.extras.drill_pts + C.extras.training_pts + C.extras.nonpaid_pts;
-  return `<section class="tiles">
-    <div class="tile"><div class="label">Total retirement points</div><div class="val">${esc(Math.round(C.total_points).toLocaleString())}</div>
-      <div class="sub">${esc(C.good_years)} of ${TARGET} good years${logged ? ` · incl. ${esc(logged)} logged since last statement` : ''}</div></div>
-    <div class="tile"><div class="label">Post-9/11 GI Bill tier</div><div class="val">${esc(g.pct)}%</div>
-      <div class="sub">${esc(g.tier_days)} qualifying days${g.days_to_next ? ` · ${esc(g.days_to_next)} more → ${esc(g.next_pct)}%` : ''}</div></div>
-    <div class="tile"><div class="label">Retired pay starts at age</div><div class="val">${esc(age(r.age_months))}</div>
-      <div class="sub">${r.reduction_months ? `${esc(r.reduction_months)} months earlier than 60` : 'No qualifying active duty yet'}${r.date ? ` · ${esc(r.date.slice(5))}/${esc(r.date.slice(0, 4))}` : ''}</div></div>
-    <div class="tile"><div class="label">20 good years</div><div class="val">${C.proj.date ? esc(C.proj.date.slice(0, 4)) : '—'}</div>
-      <div class="sub">${C.proj.date ? `${fmt(C.proj.date)} · ~${esc(money(C.proj.monthly ?? pay?.monthly))}/mo at ${esc(data.profile.rate)} (today's $)` : 'Add anniversary years to project'}</div></div>
-    <div class="tile adt"><div class="label">Potential ADT schools <button class="link" data-act="adt-edit">${editAdt ? 'done' : 'edit'}</button></div>
-      <div class="tilebody"><div><div class="val">${esc(adtTotal)}</div><div class="sub">total days</div></div>
-      <table class="alist">${data.adt_schools.map((s, i) => editAdt
-        ? `<tr><td><input data-adt="${i}" data-k="name" value="${esc(s.name)}" maxlength="80" aria-label="School name"></td><td><input data-adt="${i}" data-k="days" type="number" min="0" max="999" value="${esc(s.days)}" aria-label="Days" class="n"></td><td><button class="x" data-act="adt-del" data-i="${i}" aria-label="Remove">×</button></td></tr>`
-        : `<tr><td>${esc(s.name)}</td><td class="r">${esc(s.days)}</td></tr>`).join('')}
-        ${editAdt ? '<tr><td colspan="3"><button class="link" data-act="adt-add">+ add school</button></td></tr>' : ''}</table></div></div>
-  </section>`;
-}
-
-function ucStrip() {
-  const w = ucWeek(data, todayIso(), data.uc_rate);
-  return `<section class="panel strip"><b>PA unemployment</b> · week ${fmt(w.week_start)}–${fmt(w.week_end)}:
-    ${w.periods ? `${esc(plural(w.periods, 'drill period'))} (${esc(w.hours)} h)` : 'no duty to report'}
-    ${w.total !== null && w.periods ? ` · report <b>${esc(money2(w.total))}</b>` : ''}
-    <label class="inline">rate per period <input type="number" step="0.01" min="0" data-field="uc_rate" value="${esc(data.uc_rate ?? '')}" placeholder="${w.rate_source === 'les' ? esc(w.rate) : 'from LES'}" class="n"></label>
-    <span class="muted small">${w.rate_source === 'les' ? `rate from LES ${fmt(w.rate_les_date)}` : w.rate_source === 'manual' ? 'manual rate' : 'import an LES with drill pay or enter a rate'}</span></section>`;
-}
-
-const KINDS = Object.assign(Object.create(null), { drill: 'Drill', funeral: 'Funeral honors', training: 'FH training', other: 'Other duty', nonpaid: 'Non-paid points' });
-
-function dutyPanel() {
-  const t = todayIso();
-  const open = data.alerts.filter(a => !a.info && !a.dismissed);
-  const chk = a => fmt(lesById(a.les_id)?.chk_date);
-  const alertText = a => a.kind.startsWith('range-')
-    ? `LES ${chk(a)} paid ${esc(a.label)} ${fmt(a.date)}–${fmt(a.date2)} but no matching orders. Add the orders below.`
-    : a.kind === 'none' ? `LES ${chk(a)} has pay but no dated duty lines.`
-      : `LES ${chk(a)} paid ${esc(a.label)} ${fmt(a.date)} (period ${esc(a.n ?? '?')}) with nothing pending in your log.`;
-  const orderRows = data.orders.filter(o => o.start && o.end && (AT_TYPES.includes(TYPE_ALIASES[o.type] ?? o.type) || orderCounts(o) === 'yes') && o.end >= addDays(t, -400))
-    .map(o => ({ ro: true, date: o.start, end: o.end, kind: `${typeName(o.type)} orders`, status: o.paid_les_id && !o.paid_through ? 'paid' : orderStatus(o, t) === 'upcoming' ? 'upcoming' : 'pending',
-      les: lesById(o.paid_les_id), note: [o.command, o.order_no ? `Order ${o.order_no}` : '', o.paid_through ? `paid through ${fmt(o.paid_through)}` : ''].filter(Boolean).join(' · ') }));
-  const dutyRow = d => ({ ...d, les: lesById(d.les_id), status: d.date > t && d.status !== 'paid' ? 'upcoming' : d.status });
-  const weekend = g => { // consecutive drill days share one row; its buttons act on all of them
-    const a = dutyRow(g[0]), end = g.at(-1).date, sum = f => g.reduce((n, d) => n + f(d), 0), oneLes = g.every(d => d.les_id === a.les_id);
-    const notes = new Set(g.map(d => d.note).filter(n => n && !(oneLes && a.les && n.startsWith('added from LES')))); // the badge already names that LES
-    return { ...a, id: g.map(d => d.id).join(','), end: g.length > 1 ? end : null, periods: sum(d => d.periods || 1), paid_periods: sum(d => (d.status === 'paid' ? d.periods || 1 : d.paid_periods || 0)),
-      status: g.every(d => d.status === 'paid') ? 'paid' : end > t ? 'upcoming' : 'pending', note: [...notes].join(' · '), docs: g.flatMap(d => d.docs || []) };
+// Draggable divider between the duty log and the LES column; the width is remembered, double-click resets it.
+function splitter() {
+  const h = $('#dsplit'), g = h.parentElement, left = g.firstElementChild, KEY = 'navy-duty-left';
+  const set = w => (w === null ? g.style.removeProperty('--dl') : g.style.setProperty('--dl', w + 'px'));
+  try { const w = +localStorage.getItem(KEY); if (w >= 320) set(w); } catch { /* private mode */ }
+  h.onpointerdown = e => { h.setPointerCapture(e.pointerId); h.classList.add('drag'); e.preventDefault(); };
+  h.onpointermove = e => {
+    if (!h.hasPointerCapture(e.pointerId)) return;
+    const max = g.getBoundingClientRect().width - 320 - 6 - 16;
+    set(Math.round(Math.max(320, Math.min(max, e.clientX - left.getBoundingClientRect().left - 11))));
   };
-  const rows = [...drillWeekends(data.duty).map(weekend), ...data.duty.filter(d => d.kind !== 'drill').map(dutyRow), ...orderRows]
-    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-  const sched = data.schedule.filter(s => s.date > t);
-  const planned = plannedDrillPts(data, t);
-  const body = `
-    ${open.length ? `<div class="alerts">${open.map(a => `<div class="alert">⚠ ${alertText(a)} <button class="link" data-act="dismiss" data-id="${esc(a.id)}">dismiss</button></div>`).join('')}</div>` : ''}
-    ${data.les.length ? `<h3>Pay statements</h3><table class="grid"><thead><tr><th>Check date</th><th>Net</th><th>Paid</th><th></th></tr></thead><tbody>
-      ${[...data.les].sort((a, b) => (a.chk_date < b.chk_date ? 1 : -1)).map(l => {
-        const rg = mergeRanges(l.parsed?.ranges || []).map(r => `${r.kind.toUpperCase()} ${fmt(r.start)}–${fmt(r.end)}`).join(', ');
-        const info = data.alerts.filter(a => a.les_id === l.id && a.info && a.kind === 'bonus').map(a => esc(a.label)).join(', ');
-        return `<tr><td>${fmt(l.chk_date) || 'undated'}</td><td>${esc(money2(l.net))}</td><td>${[esc(lesPaidText(data, l)), esc(rg), info].filter(Boolean).join(' · ') || '<span class="muted">no duty pay</span>'}</td>
-          <td class="r">${l.file ? `<button class="link" data-act="open" data-path="${esc(l.file)}">PDF</button>` : ''} <button class="x" data-act="del-les" data-id="${esc(l.id)}" title="Delete this LES">×</button></td></tr>`;
-      }).join('')}</tbody></table>` : ''}
-    <h3>Duty log</h3>
-    <form class="row" data-form="duty"><input type="date" name="date" required min="1940-01-01" max="2100-12-31" aria-label="Date">
-      <select name="kind" aria-label="Kind">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
-      <input type="number" name="periods" min="1" max="20" value="2" class="n" aria-label="Periods" title="Periods (drills: 2 per day)">
-      <input name="note" placeholder="Note" maxlength="200" aria-label="Note"><button>Add</button></form>
-    <table class="grid"><thead><tr><th>Date</th><th>Kind</th><th>Periods</th><th>Status</th><th>Note</th><th></th></tr></thead><tbody>
-    ${rows.map(r => r.ro
-      ? `<tr class="ro"><td>${fmt(r.date)}–${fmt(r.end)}</td><td>${esc(r.kind)}</td><td></td><td>${badge(r.status, r.les)}</td><td>${esc(r.note)}</td><td></td></tr>`
-      : `<tr><td>${r.end ? `${fmt(r.date).slice(0, 5)}–${fmt(r.end)}` : fmt(r.date)}</td><td>${r.end ? 'Drill weekend' : esc(KINDS[r.kind] || r.kind)}</td><td>${r.kind === 'drill' && r.status !== 'paid' && r.paid_periods ? `${esc(r.paid_periods)}/` : ''}${esc(r.periods ?? '')}</td>
-        <td>${badge(r.status, r.les, r.status !== 'upcoming' ? r.id : null)}</td><td>${esc(r.note)}</td><td class="r">${(r.docs || []).map(p => `<button class="link" data-act="open" data-path="${esc(p)}">PDF</button>`).join(' ')} <button class="x" data-act="del-duty" data-id="${esc(r.id)}" title="Delete">×</button></td></tr>`).join('')
-      || '<tr><td colspan="6" class="muted">Nothing logged yet. Add drill dates below; past dates become pending rows automatically.</td></tr>'}</tbody></table>
-    <h3>Drill schedule <span class="muted small">${planned ? `${esc(planned)} periods still ahead this fiscal year` : ''}</span></h3>
-    <form class="row" data-form="sched"><input type="date" name="date" required min="1940-01-01" max="2100-12-31" aria-label="Drill date"><input type="number" name="periods" min="1" max="20" value="2" class="n" aria-label="Periods"><button>Add date</button>
-      <span class="muted small">Past dates turn into pending rows in the duty log.</span></form>
-    <div class="chips">${sched.map(s => `<span class="chip">${fmt(s.date)} · ${esc(s.periods)}<button class="x" data-act="del-sched" data-date="${esc(s.date)}" aria-label="Remove">×</button></span>`).join('') || '<span class="muted small">No upcoming drills scheduled.</span>'}</div>`;
-  return panel('duty', 'Duty &amp; pay', body);
+  h.onpointerup = e => {
+    h.classList.remove('drag');
+    h.releasePointerCapture(e.pointerId);
+    try { localStorage.setItem(KEY, String(Math.round(left.getBoundingClientRect().width))); } catch { /* private mode */ }
+  };
+  h.ondblclick = () => { set(null); try { localStorage.removeItem(KEY); } catch { /* private mode */ } };
 }
 
-function badge(st, les, toggleId = null) {
-  const b = `<span class="badge ${esc(st)}">${esc(st)}${st === 'paid' && les ? ` · LES ${fmt(les.chk_date)}` : ''}</span>`;
-  return toggleId ? `${b} <button class="link small" data-act="toggle-paid" data-id="${esc(toggleId)}" title="Mark ${st === 'paid' ? 'pending' : 'paid'} by hand">${st === 'paid' ? 'unmark' : 'mark paid'}</button>` : b;
+// ---------------- dialogs ----------------
+// An add / edit dialog. `save` gets the fields; returning false keeps it open. A failed save is rolled back like any action.
+function openForm({ form, title, fields, values = {}, note = '', save }) {
+  const d = modal(`<form class="dlgform" data-form="${form}"><h3>${esc(title)}</h3>${note}${fieldsHtml(fields, values)}
+    <div class="row dlgbtns"><button class="btn primary">Save</button><button class="btn danger" type="button" data-x>Cancel</button></div></form>`);
+  d.querySelector('[data-x]').onclick = () => d.close();
+  d.querySelector('form').onsubmit = e => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!canWrite) return toast(READ_ONLY_MSG, true);
+    const f = Object.fromEntries(new FormData(e.target));
+    for (const [n, , type] of fields) if (type === 'check') f[n] = n in f;
+    run(async () => { if ((await save(f)) !== false) d.close(); });
+  };
+  return d;
 }
 
-function ordersPanel() {
-  const t = todayIso();
-  const d = orderDraft || {};
-  const unsigned = data.orders.filter(o => o.start && o.end && orderStatus(o, t) === 'completed' && o.type !== ELST && !o.sig && o.end >= addDays(t, -730));
-  const conf = d.confidence ? Object.entries(d.confidence).filter(([, v]) => v !== 'high').map(([k, v]) => `${k}: ${v}`).join(', ') : '';
-  const body = `
-    ${unsigned.length ? `<div class="alerts"><div class="alert">⚠ No signed copy attached for completed orders: ${unsigned.map(o => `${esc(typeName(o.type))} ${fmt(o.start)}–${fmt(o.end)}`).join('; ')}. Attach the endorsed signature page so you can prove the orders were completed.</div></div>` : ''}
-    <form class="orderform" data-form="order">
-      <h3>${editOrderId ? 'Edit order' : orderDraft ? `Check the fields read from the PDF, then save${orderQueue.length ? ` (${orderQueue.length} more to check)` : ''}` : 'Add an order'}</h3>
-      ${d.warnings?.length ? `<p class="warnline">${d.warnings.map(esc).join(' ')}</p>` : ''}${conf ? `<p class="muted small">Less sure about: ${esc(conf)}</p>` : ''}
-      <div class="fields">
-        <label>Type<select name="type" required><option value="">—</option>${Object.keys(ORDER_TYPES).map(k => `<option value="${esc(k)}" ${k === d.type ? 'selected' : ''}>${esc(typeName(k))}</option>`).join('')}</select></label>
-        <label>Start<input type="date" name="start" min="1940-01-01" max="2100-12-31" value="${esc(d.start)}"></label>
-        <label>End<input type="date" name="end" min="1940-01-01" max="2100-12-31" value="${esc(d.end)}"></label>
-        <label>Days <span class="muted small">(only if no dates)</span><input type="number" name="days" min="0" max="2000" value="${esc(d.days ?? '')}" class="n"></label>
-        <label>Command<input name="command" maxlength="80" value="${esc(d.command)}"></label>
-        <label>Order #<input name="order_no" maxlength="40" value="${esc(d.order_no)}"></label>
-        <label title="Counts toward an earlier retired-pay age (10 USC 12731(f)): qualifying active duty, usually not AT">Earlier retired-pay age<select name="early_retire_counts">${['unknown', 'yes', 'no'].map(v => `<option ${v === (d.early_retire_counts || 'unknown') ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-        <label>Note<input name="note" maxlength="200" value="${esc(d.note)}"></label>
-      </div>
-      <p>${pendingOrderFile ? `<span class="muted small">PDF to attach: ${esc(pendingOrderFile.name)}</span> ` : ''}<button class="primary">${editOrderId ? 'Save changes' : 'Save order'}</button>
-        ${orderQueue.length && !editOrderId ? `<button name="all" value="1" title="Any that couldn't be read for sure, or that overlap other orders, still come up one by one">Save all ${orderQueue.length + 1} as read</button>
-          <button type="button" data-act="order-cancel">Skip this one</button> <button type="button" data-act="order-skip-all">Skip all</button>`
-          : editOrderId || orderDraft ? '<button type="button" data-act="order-cancel">Cancel</button>' : ''}</p>
-    </form>
-    <table class="grid"><thead><tr><th>Type</th><th>Command</th><th>Order #</th><th>Dates</th><th>Days</th><th>Status</th><th>Paid</th><th>Files</th><th></th></tr></thead><tbody>
-    ${[...data.orders].sort((a, b) => ((a.start || '0') < (b.start || '0') ? 1 : -1)).map(o => {
-      const st = orderStatus(o, t), les = lesById(o.paid_les_id), id = esc(o.id);
-      return `<tr><td>${esc(typeName(o.type))}${isUnverified(o) ? ' <span class="badge pending" title="Not counted until confirmed">unverified</span>' : ''}<div class="muted small">${esc(ORDER_TYPES[TYPE_ALIASES[o.type] ?? o.type]?.[0] || '')}</div></td>
-        <td>${esc(o.command)}</td><td>${esc(o.order_no)}</td><td>${o.start ? `${fmt(o.start)}–${fmt(o.end)}` : '<span class="muted">undated</span>'}</td><td>${esc(orderDays(o) || '')}</td>
-        <td>${esc(st)}</td><td>${o.paid_les_id ? `<span class="badge paid">${o.paid_through ? `through ${fmt(o.paid_through)}` : 'paid'}${les ? ` · LES ${fmt(les.chk_date)}` : ''}</span>` : st === 'upcoming' || !o.start || o.end < addDays(t, -400) ? '' : AT_TYPES.includes(TYPE_ALIASES[o.type] ?? o.type) || orderCounts(o) === 'yes' ? '<span class="badge pending">not on an LES yet</span>' : ''}</td>
-        <td class="files">${(o.docs || []).map((p, i) => `<button class="link" data-act="open" data-path="${esc(p)}">orders${o.docs.length > 1 ? ' ' + (i + 1) : ''}</button>`).join(' ')}
-          ${o.sig ? `<button class="link" data-act="open" data-path="${esc(o.sig)}">signed</button>` : o.start ? `<button class="link" data-act="attach-sig" data-id="${id}">attach signed</button>` : ''}</td>
-        <td class="r"><button class="link" data-act="edit-order" data-id="${id}">edit</button> <button class="x" data-act="del-order" data-id="${id}" title="Delete">×</button></td></tr>`;
-    }).join('') || '<tr><td colspan="9" class="muted">No orders yet.</td></tr>'}</tbody></table>`;
-  return panel('orders', 'Orders', body);
+const TYPE_GROUPS = [['yes', 'Counts toward GI Bill'], ['no', "Doesn't count"], ['training', 'Training (separate; added back at 730 total)'], ['unverified', 'Unverified (tag AT or ADT before it counts)']];
+
+function closeOrderForm() {
+  const d = orderDlg;
+  orderDlg = null;
+  d?.close();
+  d?.remove();
+}
+// The add / edit / check-what-was-read dialog, from orderDraft, editOrderId and pendingOrderFile.
+function showOrderForm() {
+  closeOrderForm();
+  if (!orderDraft) return;
+  const d = orderDraft, review = !!pendingOrderFile;
+  const hints = review ? Object.fromEntries(['command', 'start', 'end', 'type'].map(k => [k,
+    d.confidence?.[k] === 'high' ? '<span class="found">found</span>' : `<span class="ni">${!d.confidence?.[k] || d.confidence[k] === 'none' ? 'not found' : 'check'}</span>`])) : {};
+  const types = [['', '—'], ...TYPE_GROUPS.map(([k, g]) => ({ g, items: Object.entries(ORDER_TYPES).filter(([, v]) => v[1] === k).map(([n, v]) => [n, `${typeName(n)} (${v[0]})`]) }))];
+  if (d.type && !ORDER_TYPES[d.type]) types.push([d.type, d.type]);
+  const fields = [['command', 'Command', 'text', null, 'maxlength="80"'], ['start', 'Start', 'date'], ['end', 'End', 'date'],
+    ['days', 'Days (used if dates blank)', 'number', null, 'min="0" max="2000"'], ['type', 'Type', 'select', types], ['order_no', 'Order #', 'text', null, 'maxlength="40"'],
+    ['early_retire_counts', 'Earlier retired-pay age (10 USC 12731(f); usually not AT)', 'select', ['unknown', 'yes', 'no']], ['note', 'Note', 'text', null, 'maxlength="200"']];
+  const clash = review && d.start && d.end ? data.orders.filter(o => o.start && o.end && d.start <= o.end && d.end >= o.start) : [];
+  const head = review ? `<p class="note">PDF to attach: ${esc(pendingOrderFile.name)}. Check the fields read from the PDF, then save${orderQueue.length ? ` (${orderQueue.length} more to check)` : ''}.</p>`
+    + (d.warnings || []).map(w => `<p class="warnbox">${esc(w)}</p>`).join('')
+    + (clash.length ? `<div class="row">${clash.slice(0, 4).map(o => `<button type="button" class="btn sm" data-act="edit-order" data-id="${o.id}">Edit saved ${esc(typeName(o.type))} ${fmtDay(o.start)}</button>`).join('')}</div>` : '') : '';
+  const buttons = orderQueue.length && !editOrderId
+    ? `<button class="btn" name="all" value="1" title="Any that couldn't be read for sure, or that overlap other orders, still come up one by one">Save all ${orderQueue.length + 1} as read</button>
+      <button class="btn" type="button" data-act="order-cancel">Skip this one</button><button class="btn danger" type="button" data-act="order-skip-all">Skip all</button>`
+    : '<button class="btn danger" type="button" data-act="order-cancel">Cancel</button>';
+  const dlg = modal(`<form class="dlgform" data-form="order"><h3>${editOrderId ? 'Edit order' : review ? `Add order from ${esc(pendingOrderFile.name)}` : 'Add order'}</h3>${head}
+    <div class="dlgfields">${fieldsHtml(fields, { ...d, early_retire_counts: d.early_retire_counts || 'unknown' }, hints)}</div>
+    <div class="row dlgbtns"><button class="btn primary">${editOrderId ? 'Save changes' : 'Save order'}</button>${buttons}</div></form>`, { dismiss: false, id: 'order-dlg' });
+  orderDlg = dlg;
+  dlg.querySelector('[name="type"]').required = true;
+  // Escape cancels a typed or edited order. Orders read from a PDF are only dropped with a Skip button.
+  dlg.addEventListener('cancel', e => { e.preventDefault(); if (!pendingOrderFile) run(actions['order-cancel']); });
+  dlg.addEventListener('close', () => { if (orderDlg === dlg) { orderDlg = null; showOrderForm(); } });
 }
 
-function pointsPanel(C) {
-  const src = Object.fromEntries(data.years.map(r => [r.id, r]));
-  const cell = (r, k) => `<input type="number" min="0" max="1000" data-year="${esc(r.id)}" data-k="${k}" value="${esc(src[r.id][k] ?? '')}" class="n" aria-label="${k}">`;
-  const dateCell = (r, k) => `<input type="date" min="1940-01-01" max="2100-12-31" data-year="${esc(r.id)}" data-k="${k}" value="${esc(src[r.id][k] || '')}">`;
-  const body = `
-    <div class="charts"><figure><figcaption>Cumulative points by anniversary year <span class="muted small">(dashed = projection at minimum participation + scheduled orders)</span></figcaption><div class="cv"><canvas id="cum"></canvas></div></figure>
-      <figure><figcaption>Points per year <span class="muted small">(50 = good year)</span></figcaption><div class="cv"><canvas id="per"></canvas></div></figure></div>
-    <h3>Anniversary years <span class="muted small">from your Annual Statement of Service History (ASOSH) / points statement</span></h3>
-    <div class="scroll"><table class="grid years"><thead><tr><th>Year</th><th>From</th><th>To</th><th title="Drill (IDT) points">Drills</th><th title="Correspondence courses">Corr.</th><th>Member&shy;ship</th>
-      <th title="AT/ADT points">AT/ADT</th><th title="Other active duty points (e.g. IADT)">Active</th><th title="Leave blank to add up the columns">Total</th><th>In progress</th><th title="Statement as-of date (in-progress year): logged drills after this date are added">As of</th><th>Good</th><th></th></tr></thead><tbody>
-    ${C.years.map(r => `<tr class="${r.good || r.in_progress ? '' : 'bad'}"><td>${esc(r.label)}</td>
-      <td>${dateCell(r, 'from_date')}</td><td>${dateCell(r, 'to_date')}</td>
-      <td>${cell(r, 'drills')}</td><td>${cell(r, 'corr_courses')}</td><td>${cell(r, 'membership')}</td><td>${cell(r, 'at_adt_pts')}${r.at_adt !== r.asosh_at_adt ? `<div class="muted small" title="Order days exceed the statement">orders: ${esc(r.at_adt)}</div>` : ''}</td>
-      <td>${cell(r, 'active_duty_pts')}</td><td>${cell(r, 'total_pts')}<div class="muted small">${esc(r.total)}</div></td>
-      <td><input type="checkbox" data-year="${esc(r.id)}" data-k="in_progress" ${r.in_progress ? 'checked' : ''} aria-label="In progress"></td>
-      <td>${r.in_progress ? dateCell(r, 'asosh_as_of') : ''}</td>
-      <td>${r.in_progress ? '<span class="badge upcoming">open</span>' : r.good ? '<span class="badge paid">good</span>' : '<span class="badge bad">no</span>'}${r.over_cap ? ` <span class="badge pending" title="Inactive points over the ${INACTIVE_CAP} cap">cap</span>` : ''}</td>
-      <td><button class="x" data-act="del-year" data-id="${esc(r.id)}" title="Delete">×</button></td></tr>`).join('')}</tbody></table></div>
-    <p><button data-act="add-year">+ Add anniversary year</button> <span class="muted small">${esc(C.final_points)} points in finalized years · ${esc(C.good_years)} good years · projection adds ${C.baseline_pts} points/yr (drills 48, AT 14, membership 15) plus ADT orders</span></p>`;
-  return panel('points', 'Points', body);
+function addOrder(fields) {
+  editOrderId = null; pendingOrderFile = null;
+  orderDraft = fields;
+  showOrderForm();
 }
 
-function benefitsPanel(C) {
-  const g = C.gi, r = C.retire, p = C.proj;
-  const tierRow = (lbl, v) => `<tr><td>${lbl}</td><td>${esc(v.pct)}%</td><td>${esc(v.base_days)}</td><td>${esc(v.training_days)}${v.addback_active ? ' (added back)' : v.training_days ? ` (added back at 730 total: ${esc(v.addback_in)} to go)` : ''}</td><td>${v.days_to_next ? `${esc(v.days_to_next)} days → ${esc(v.next_pct)}%` : v.pct === 100 ? 'max' : '—'}</td></tr>`;
-  const age = m => `${Math.floor(m / 12)} y ${m % 12} m`;
-  const when = x => (x.date ? ` · ${esc(x.date.slice(5))}/${esc(x.date.slice(0, 4))}` : '');
-  const body = `<div class="cols">
-    <div><h3>Post-9/11 GI Bill (reservists)</h3>
-      <table class="grid"><thead><tr><th></th><th>Tier</th><th>Qualifying days</th><th>IADT days</th><th>Next tier</th></tr></thead><tbody>
-      ${tierRow('Served to date', g.now)}${tierRow('Incl. scheduled orders', g.sched)}</tbody></table>
-      ${g.now.unverified_days ? `<p class="muted small">${esc(g.now.unverified_days)} unverified AT/ADT days not counted; if they were ADT: ${esc(g.now.if_adt.pct)}%.</p>` : ''}
-      <p class="small">Counts active service under 10 USC 12301(d)/(h), 12302, 12304, 12304a/b after 9/10/2001 (not AT or drills). Boot camp/A-School (IADT) days count only once the total reaches 730.
-        Entitlement left: <b>${esc(g.entitlement_months)}</b> months. ${C.teb.date ? `Transfer (TEB) eligibility at 6 years: ${fmt(C.teb.date)}${C.teb.eligible_now ? ' (now)' : ''}.` : ''}</p></div>
-    <div><h3>Reserve retired-pay age <span class="muted small">10 USC 12731(f)</span></h3>
-      <table class="grid"><tbody><tr><td>Orders marked "yes"</td><td>${esc(r.yes.days)} days</td><td>−${esc(r.yes.reduction_months)} months</td><td>age ${esc(age(r.yes.age_months))}${when(r.yes)}</td></tr>
-      <tr><td>If "unknown" orders also count</td><td>${esc(r.if_unknown_counts.days)} days</td><td>−${esc(r.if_unknown_counts.reduction_months)} months</td><td>age ${esc(age(r.if_unknown_counts.age_months))}${when(r.if_unknown_counts)}</td></tr></tbody></table>
-      <p class="small">60 minus 3 months for each 90 days of qualifying active duty after 1/28/2008 in a fiscal year (or two consecutive fiscal years after 9/30/2014). Floor: 50. ${r.yes.date ? '' : 'Add your birth month/year in Profile for a date.'}</p></div>
-    <div><h3>Retirement pay (${esc(C.plan)})</h3>
-      ${p.points !== null ? `<p>${p.date ? `20th good year ends ${fmt(p.date)}. ` : ''}<b>${esc(Math.round(p.points).toLocaleString())}</b> points → ${esc(p.equiv_years)} equivalent years × ${esc(C.mult_rate_pct)}% = <b>${esc(p.multiplier_pct)}%</b> multiplier.</p>
-        <table class="grid"><thead><tr><th>High-36 (2026 pay, 20 yrs)</th><th>Monthly</th><th>Yearly</th></tr></thead><tbody>
-        ${p.pay.map(x => `<tr class="${x.grade === data.profile.rate ? 'hl' : ''}"><td>${esc(x.grade)} · ${esc(money(x.base))}/mo</td><td>${esc(money(x.monthly))}</td><td>${esc(money(x.yearly))}</td></tr>`).join('')}
-        ${C.high36 ? `<tr class="hl"><td>Your high-36 · ${esc(money(C.high36))}/mo</td><td>${esc(money(p.monthly))}</td><td>${esc(money(p.monthly === null ? null : p.monthly * 12))}</td></tr>` : ''}</tbody></table>
-        <p class="muted small">Today's dollars, no COLA, starts at the age above. Projection assumes minimum participation (48 drill points, 14 AT, 15 membership a year) plus your entered ADT orders.</p>`
-      : '<p class="muted">Add your anniversary years to see a projection.</p>'}</div></div>`;
-  return panel('benefits', 'Benefits', body);
+const YEAR_F = [['from_date', 'From', 'date'], ['to_date', 'To', 'date'], ['drills', 'Drills', 'number'], ['corr_courses', 'Correspondence courses', 'number'],
+  ['membership', 'Membership', 'number'], ['active_duty_pts', 'Active duty pts', 'number'], ['at_adt_pts', 'AT/ADT pts', 'number'],
+  ['total_pts', 'Total pts (blank = computed)', 'number'], ['note', 'Note', 'text', null, 'maxlength="200"'], ['in_progress', 'In progress (not final)', 'check'],
+  ['asosh_as_of', 'ASOSH as-of date (latest entry; logged drills after it are added)', 'date']];
+function yearForm(y, values) {
+  openForm({
+    form: 'year', title: y ? 'Edit anniversary year' : 'Add anniversary year', fields: YEAR_F, values,
+    async save(f) {
+      if (!f.from_date || !f.to_date) { toast('An anniversary year needs both dates.', true); return false; }
+      if (f.to_date < f.from_date) { toast('The year ends before it starts.', true); return false; }
+      const rec = { from_date: f.from_date, to_date: f.to_date, note: f.note, in_progress: f.in_progress ? 1 : 0, asosh_as_of: f.asosh_as_of || null, total_pts: num(f.total_pts) };
+      for (const k of ['drills', 'corr_courses', 'membership', 'active_duty_pts', 'at_adt_pts']) rec[k] = num(f[k]) ?? 0;
+      const cur = y && byId(data.years, y.id);
+      if (cur) Object.assign(cur, rec); else data.years.push({ id: nextId(data.years), ...rec });
+      await commit('Saved');
+      return true;
+    },
+  });
 }
 
-function evalsPanel() {
-  const gaps = evalGaps(data.evals, data.profile.join_date);
-  const dateInput = (e, k, label) => `<input type="date" min="1940-01-01" max="2100-12-31" data-eval="${esc(e.id)}" data-k="${k}" value="${esc(e[k] || '')}" aria-label="${label}">`;
-  const rows = [
-    ...data.evals.map(e => [e.period_from || e.date, `<tr><td>${dateInput(e, 'period_from', 'Period from')}</td><td>${dateInput(e, 'period_to', 'Period to')}</td><td>${esc(e.label)}</td>
-      <td class="r"><button class="link" data-act="open" data-path="${esc(e.file)}">PDF</button> <button class="x" data-act="del-eval" data-id="${esc(e.id)}" title="Delete">×</button></td></tr>`]),
-    ...gaps.map(g => [g.from, `<tr class="gap"><td colspan="4">Gap: ${fmt(g.from)} to ${fmt(g.to)}, ${esc(plural(g.days, 'day'))}</td></tr>`]),
-  ].sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0));
-  const undated = data.evals.some(e => !e.period_from || !e.period_to);
-  const body = `<form class="row" data-form="eval"><input name="label" maxlength="120" placeholder="e.g. Periodic eval (FITREP/EVAL)" aria-label="Label">
-      <label class="btn">Choose PDFs<input type="file" name="file" accept="application/pdf" multiple hidden></label><button>Save eval</button></form>
-    ${undated ? '<p class="warnline">Gaps may be wrong until every eval has both dates.</p>' : ''}
-    <table class="grid"><thead><tr><th>From</th><th>To</th><th>Label</th><th></th></tr></thead><tbody>${rows.map(r => r[1]).join('')
-      || '<tr><td colspan="4" class="muted">No evals stored.</td></tr>'}</tbody></table>`;
-  return panel('evals', `Evals${gaps.length ? ` <span class="badge pending">${esc(plural(gaps.length, 'gap'))}</span>` : ''}`, body, false);
-}
-
-function profilePanel() {
-  const p = data.profile;
-  const f = (k, label, type = 'text', extra = '') => `<label>${label}<input type="${type}" data-field="profile.${k}" value="${esc(p[k] ?? '')}" ${extra}></label>`;
-  const body = `<div class="fields">
-    ${f('name', 'Name (optional, stays on this device)', 'text', 'maxlength="80"')}
-    <label>Pay grade for estimates<select data-field="profile.rate">${Object.keys(PAY_2026).map(g => `<option ${g === p.rate ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
-    <label>Retirement plan<select data-field="profile.plan">${['BRS', 'High-3'].map(g => `<option ${g === p.plan ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
-    ${f('join_date', 'Date joined (pay entry / anniversary)', 'date', 'min="1940-01-01" max="2100-12-31"')}
-    ${f('birth_month', 'Birth month (1-12)', 'number', 'min="1" max="12" class="n"')}${f('birth_year', 'Birth year', 'number', 'min="1940" max="2010" class="n"')}
-    ${f('high36', 'Your high-36 monthly base pay (optional)', 'number', 'min="0" step="0.01"')}
-    ${f('gi_used', 'GI Bill months used', 'number', 'min="0" max="36" step="0.5" class="n"')}${f('gi_transferred', 'GI Bill months transferred', 'number', 'min="0" max="36" step="0.5" class="n"')}
-    <label class="check"><input type="checkbox" data-field="show_uc" ${data.show_uc ? 'checked' : ''}> Show the PA unemployment (UC) strip</label></div>`;
-  return panel('profile', 'Profile', body, false);
+// Funeral honors and non-paid points are one entry per date: more that day raises its count.
+function addDuty({ date, kind, periods, note = '' }) {
+  const same = ['funeral', 'nonpaid'].includes(kind) && data.duty.find(d => d.kind === kind && d.date === date);
+  if (same) same.periods = Math.min(20, (same.periods || 1) + periods);
+  else data.duty.push({ id: nextId(data.duty), date, kind, periods, paid_periods: 0, status: 'pending', les_id: null, note, docs: [] });
 }
 
 // ---------------- PDFs ----------------
@@ -504,9 +412,7 @@ function openOrderDraft(f, text) {
   orderDraft = { ...c, warnings: w, early_retire_counts: 'unknown', sdn: ordersSdn(text), text };
   pendingOrderFile = f;
   editOrderId = null;
-  ui.orders = true;
-  render();
-  document.querySelector('[data-form="order"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  showOrderForm();
 }
 
 async function newOrder(fields, draft, file) {
@@ -545,6 +451,7 @@ async function nextOrder() {
   else {
     const sigs = heldSigs;
     heldSigs = [];
+    closeOrderForm();
     if (sigs.length) msgs.push((await importSigFiles(sigs))[0]);
     render();
   }
@@ -580,6 +487,16 @@ async function attachSig(o, f) {
   const p = await freePath(store, `Orders/Signed/${safeName(`${o.start || 'undated'} ${o.type} ${o.order_no || ''} signed`)}.pdf`);
   await store.putFile(p, asPdf(f));
   o.sig = p;
+}
+
+// A signature page attached by hand to an order.
+async function attachSigPage(o, f, text) {
+  const sdn = isSigPage(text) ? parseSig(text).sdn : '';
+  const same = x => x.sdn && sdnKey(x.sdn) === sdnKey(sdn);
+  const other = sdn && !same(o) && data.orders.find(same);
+  if (other && !confirm(`This signature page's SDN belongs to a different order (${typeName(other.type)} ${fmt(other.start)}). Attach it here anyway?`)) return;
+  await attachSig(o, f);
+  await commit('Signed copy attached');
 }
 
 // Signature pages are attached to their order.
@@ -634,7 +551,7 @@ async function importFuneralFiles(files) {
       const path = await freePath(store, `Funerals/${p.date.slice(0, 4)}/${safeName(`${p.date} ${p.decedent || 'funeral'} ${p.kind}`)}.pdf`);
       await store.putFile(path, asPdf(f));
       d.docs.push(path);
-      if (!d.note || d.note === p.decedent) d.note = [p.decedent, p.location].filter(Boolean).join(' · '); // a report has no location; the sheet adds it
+      if (!d.note || d.note === p.decedent || d.note.startsWith('added from LES')) d.note = [p.decedent, p.location].filter(Boolean).join(' · '); // a report has no location; the sheet adds it
       saved++;
       good.push(`Funeral ${fmt(p.date)}: ${added ? 'added' : 'document attached'}`);
     } catch (e) { data = before; msgs.push(`${f.name}: could not read (${e.message})`); }
@@ -651,7 +568,7 @@ async function openPath(p) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
-async function saveEvals(files, label = '') { // a typed label is only used for a single file
+async function saveEvals(files) {
   const msgs = [];
   let saved = 0;
   const undated = [];
@@ -659,15 +576,15 @@ async function saveEvals(files, label = '') { // a typed label is only used for 
     const before = structuredClone(data); // each file is all-or-nothing
     try {
       await checkPdf(f);
-      let found = { from: null, to: null };
+      let found = { from: null, to: null, parsed: null };
       try {
-        const p = parseEval(await pdfToText(f));
+        const p = await readEval(pdfjs, new Uint8Array(await f.arrayBuffer()));
         if (p.is) found = p;
       } catch (e) { console.warn('could not read eval text', e); } // still saved: the dates are typed in
-      const date = found.to || todayIso(), name = (files.length === 1 && label) || f.name.replace(/\.pdf$/i, '');
+      const date = found.to || todayIso(), name = f.name.replace(/\.pdf$/i, '');
       const path = await freePath(store, `Evals/${safeName(`${date} ${name}`)}.pdf`);
       await store.putFile(path, asPdf(f));
-      data.evals.push({ id: nextId(data.evals), date, label: name, file: path, period_from: found.from, period_to: found.to });
+      data.evals.push({ id: nextId(data.evals), date, label: name, file: path, period_from: found.from, period_to: found.to, parsed: found.parsed || null });
       saved++;
       if (!found.from) undated.push(f.name);
     } catch (e) { data = before; msgs.push(`${f.name}: not saved (${e.message})`); }
@@ -841,11 +758,80 @@ const actions = {
     data = blank();
     await commit('All data cleared');
   },
-  async dismiss(el) { byId(data.alerts, el.dataset.id).dismissed = 1; await commit(); },
+  async dismiss(el) {
+    for (const id of el.dataset.ids.split(',')) byId(data.alerts, id).dismissed = 1;
+    await commit();
+  },
+  async 'alert-add'(el) { // alerts for the same kind and date become one completed, paid entry
+    const list = el.dataset.ids.split(',').map(id => byId(data.alerts, id)).filter(a => a && !a.info && a.date && !a.kind.startsWith('range'));
+    if (!list.length) return toast('This alert has no date to add', true);
+    const a = list[0], n = list.length, kind = ['drill', 'funeral', 'training', 'other'].includes(a.kind) ? a.kind : 'other';
+    data.duty.push({ id: nextId(data.duty), date: a.date, kind, periods: n, paid_periods: n, status: 'paid', les_id: a.les_id, note: a.label, docs: [] });
+    for (const x of list) x.dismissed = 1;
+    await commit('Added as completed & paid');
+  },
+  'alert-order'(el) {
+    const a = byId(data.alerts, el.dataset.id);
+    addOrder({ type: a.kind === 'range-at' ? 'AT' : 'ADT', start: a.date, end: a.date2 });
+  },
+  async 'fh-add'() { await quickAdd('funeral'); },
+  async 'np-add'() { await quickAdd('nonpaid'); },
+  'duty-other'() {
+    const d = openForm({
+      form: 'duty', title: 'Other duty',
+      fields: [['date', 'Date', 'date'], ['kind', 'Kind', 'select', [['drill', 'Drill'], ['funeral', 'Funeral honors'], ['training', 'FH training'], ['other', 'Other duty'], ['nonpaid', 'Non-paid point']]],
+        ['periods', 'Periods (drills: 2 per day)', 'number', null, 'min="1" max="20" step="1"'], ['note', 'Note', 'text', null, 'maxlength="200"']],
+      values: { date: fhDate, kind: 'drill', periods: 2 },
+      async save(f) {
+        if (!f.date) { toast('Pick the date', true); return false; }
+        addDuty({ date: f.date, kind: f.kind, periods: +f.periods || 1, note: f.note });
+        await commit('Added');
+        return true;
+      },
+    });
+    d.querySelector('[name="kind"]').onchange = e => { d.querySelector('[name="periods"]').value = e.target.value === 'drill' ? 2 : 1; };
+  },
+  'drill-edit'() {
+    const t = todayIso(), cur = data.schedule.filter(s => s.date > t).map(s => (s.periods === 2 ? s.date : `${s.date} ${s.periods}`)).join('\n');
+    openForm({
+      form: 'drills', title: 'Edit drill schedule', fields: [],
+      note: `<p class="note">Replaces the future dates. One per line: YYYY-MM-DD, optional period count (default 2). Past dates turn into pending rows in the duty log.</p>
+        <textarea name="text" rows="14" aria-label="Drill dates">${esc(cur)}</textarea>`,
+      async save(f) {
+        const out = new Map();
+        for (const line of f.text.split('\n').map(x => x.trim()).filter(Boolean)) {
+          const m = line.match(/^(\d{4}-\d{2}-\d{2})(?:[ ,]+(\d+))?$/), n = m?.[2] ? +m[2] : 2;
+          if (!m || Number.isNaN(Date.parse(m[1])) || n < 1 || n > 20) { toast('Bad line: ' + line, true); return false; }
+          if (m[1] <= t) { toast(`${m[1]} is not in the future`, true); return false; }
+          out.set(m[1], n);
+        }
+        if (out.size > 200) { toast('Too many dates (200 at most)', true); return false; }
+        data.schedule = [...data.schedule.filter(s => s.date <= t), ...[...out].map(([date, periods]) => ({ date, periods }))];
+        await commit('Drill schedule saved');
+        return true;
+      },
+    });
+  },
+  'uc-prev'() { ucBack++; render(); },
+  'uc-next'() { if (ucBack) ucBack--; render(); },
+  async 'uc-copy'(el) { await navigator.clipboard.writeText(el.dataset.v); toast('Copied'); },
+  async 'uc-edit'() {
+    const v = prompt('Pay per period (blank = use the LES rate):');
+    if (v === null) return;
+    const s = v.replace('$', '').trim(), r = Number(s);
+    if (s && !(r > 0 && r < 1000)) return toast('The rate must be a number between 0 and 1000', true);
+    data.uc_rate = s ? Math.round(r * 100) / 100 : null;
+    await commit();
+  },
   async 'del-duty'(el) {
     const ds = dutyOf(el), docs = ds.flatMap(d => d.docs || []);
-    if (ds.length > 1 && !confirm(`Delete all ${ds.length} drill days, ${fmt(ds[0].date)}–${fmt(ds.at(-1).date)}?`)) return;
-    if (docs.length && !confirm(`Delete the ${fmt(ds[0].date)} entry and its attached PDFs?`)) return;
+    if (el.dataset.one && ds[0].periods > 1) { // one funeral (or non-paid point) of several that day
+      ds[0].periods -= 1;
+      ds[0].paid_periods = Math.min(ds[0].paid_periods, ds[0].periods);
+      return commit();
+    }
+    const what = ds.length > 1 ? `Delete all ${ds.length} drill days, ${fmt(ds[0].date)}–${fmt(ds.at(-1).date)}?` : 'Delete this entry?';
+    if (!confirm(docs.length ? `${what} Its attached PDFs are deleted too.` : what)) return;
     data.duty = data.duty.filter(x => !ds.includes(x));
     await commit();
     await deleteFiles(docs);
@@ -858,7 +844,6 @@ const actions = {
     }
     await commit();
   },
-  async 'del-sched'(el) { data.schedule = data.schedule.filter(s => s.date !== el.dataset.date); await commit(); },
   async 'del-les'(el) {
     const id = +el.dataset.id, l = lesById(id);
     if (!confirm(`Delete LES ${fmt(l.chk_date)}? Items it paid go back to pending.`)) return;
@@ -874,9 +859,18 @@ const actions = {
     const o = byId(data.orders, el.dataset.id);
     if (pendingOrderFile) orderQueue.unshift([pendingOrderFile, orderDraft.text]); // comes back after this edit
     editOrderId = o.id; orderDraft = { ...o }; pendingOrderFile = null;
-    render();
-    document.querySelector('[data-form="order"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    showOrderForm();
   },
+  'add-order'() { addOrder({ type: 'AT' }); },
+  async 'verify-order'(el) { byId(data.orders, el.dataset.id).verified = ''; await commit(); },
+  async 'del-doc'(el) {
+    const o = byId(data.orders, el.dataset.id), path = o.docs[+el.dataset.i];
+    if (!path || !confirm('Delete this document?')) return;
+    o.docs.splice(+el.dataset.i, 1);
+    await commit('Document deleted');
+    await deleteFiles([path]);
+  },
+  'attach-doc'(el) { pickPdf(el.dataset.id, 'doc'); },
   async 'order-cancel'() { const m = await nextOrder(); if (m.length) toast(m.join(' · ')); },
   async 'order-skip-all'() { orderQueue = []; await actions['order-cancel'](); },
   async 'del-order'(el) {
@@ -886,38 +880,108 @@ const actions = {
     await commit('Order deleted');
     await deleteFiles([...(o.docs || []), o.sig].filter(Boolean));
   },
-  'attach-sig'(el) { const i = $('#sig-file'); i.dataset.id = el.dataset.id; i.value = ''; i.click(); },
+  'attach-sig'(el) { pickPdf(el.dataset.id, 'sig'); },
+  'edit-eval'(el) {
+    const id = +el.dataset.id, cur = byId(data.evals, id);
+    openForm({
+      form: 'eval', title: 'Edit eval', values: cur,
+      fields: [['period_from', 'Period from', 'date'], ['period_to', 'Period to', 'date'], ['label', 'Label', 'text', null, 'maxlength="120"']],
+      async save(f) {
+        if (f.period_from && f.period_to && f.period_to < f.period_from) { toast('The period ends before it starts.', true); return false; }
+        const e = byId(data.evals, id);
+        if (!e) return true;
+        Object.assign(e, { period_from: f.period_from || null, period_to: f.period_to || null, label: f.label.trim() });
+        await commit('Saved');
+        return true;
+      },
+    });
+  },
   async 'del-eval'(el) {
     const e = byId(data.evals, el.dataset.id);
-    if (!confirm(`Delete eval ${fmt(e.date)}?`)) return;
+    if (!confirm(`Delete this eval (${e.label || fmt(e.date)}) and its saved PDF?`)) return;
     data.evals = data.evals.filter(x => x !== e);
     await commit();
     await deleteFiles([e.file]);
   },
-  async 'add-year'() {
+  'add-year'() {
     const last = [...data.years].sort((a, b) => (a.from_date < b.from_date ? 1 : -1))[0];
     const from = last ? addDays(last.to_date, 1) : data.profile.join_date || todayIso();
-    data.years.push({ id: nextId(data.years), from_date: from, to_date: addDays(addYears(from, 1), -1), drills: 0, corr_courses: 0, membership: 15, active_duty_pts: 0, at_adt_pts: 0, total_pts: null, note: '', in_progress: from <= todayIso() && addYears(from, 1) > todayIso() ? 1 : 0 });
-    await commit();
+    yearForm(null, { from_date: from, to_date: addDays(addYears(from, 1), -1), membership: 15, in_progress: from <= todayIso() && addYears(from, 1) > todayIso() });
   },
+  'edit-year'(el) { const y = byId(data.years, el.dataset.id); yearForm(y, y); },
   async 'del-year'(el) { if (confirm('Delete this anniversary year?')) { data.years = data.years.filter(y => y.id !== +el.dataset.id); await commit(); } },
   'adt-edit'() { editAdt = !editAdt; render(); },
   async 'adt-add'() { data.adt_schools.push({ name: 'New school', days: 0 }); await commit(); },
   async 'adt-del'(el) { data.adt_schools.splice(+el.dataset.i, 1); await commit(); },
   open(el) { return openPath(el.dataset.path); },
 };
-const READ_ONLY_OK = new Set(['open', 'backup', 'backup-close', 'download-zip', 'adt-edit', 'order-cancel', 'pick', 'reconnect', 'use-browser', 'regrant']);
+const READ_ONLY_OK = new Set(['uc-prev', 'uc-next', 'uc-copy', 'open', 'backup', 'backup-close', 'download-zip', 'adt-edit', 'order-cancel', 'pick', 'reconnect', 'use-browser', 'regrant']);
 const NO_DATA_OK = new Set(['restore', 'restore-close', 'restore-folder', 'pick', 'reconnect', 'use-browser', 'demo', 'clear']);
+
+function pickPdf(id, mode) {
+  const i = $('#sig-file');
+  Object.assign(i.dataset, { id, mode });
+  i.value = '';
+  i.click();
+}
+async function quickAdd(kind) {
+  if (!fhDate) return toast('Pick the date', true);
+  addDuty({ date: fhDate, kind, periods: 1 });
+  await commit(`${kind === 'funeral' ? 'Funeral honors' : 'Non-paid point'} added for ${fmt(fhDate)}`);
+}
+
+// Click a note or command cell to edit it in place: Enter or leaving saves, Escape cancels.
+function editCell(td, current, max, save) {
+  if (td.querySelector('input')) return;
+  if (!canWrite) return toast(READ_ONLY_MSG, true);
+  const inp = Object.assign(document.createElement('input'), { value: current, maxLength: max, className: 'celledit' });
+  inp.setAttribute('aria-label', 'Edit');
+  td.textContent = '';
+  td.append(inp);
+  inp.focus();
+  inp.select();
+  let done = false;
+  const finish = ok => {
+    if (done || !inp.isConnected) return;
+    done = true;
+    const v = inp.value.trim();
+    if (ok && v !== current) run(async () => { save(v); await commit(); });
+    else render();
+  };
+  inp.onkeydown = ev => { if (ev.key === 'Enter') finish(true); else if (ev.key === 'Escape') finish(false); };
+  inp.onblur = () => finish(true);
+}
+
+function rowClick(e) {
+  const dnote = e.target.closest('td.dnote'), cell = e.target.closest('td.cmd, td.onote');
+  if (dnote) {
+    const ds = dnote.dataset.id.split(',').map(id => byId(data.duty, id));
+    const current = [...new Set(ds.map(d => d.note).filter(n => n && !n.startsWith('added from LES')))].join(' · ');
+    return editCell(dnote, current, 200, v => ds.forEach((d, i) => { if (!d.note.startsWith('added from LES') || !i) d.note = i ? '' : v; }));
+  }
+  if (cell) {
+    const o = byId(data.orders, cell.dataset.id), k = cell.classList.contains('cmd') ? 'command' : 'note';
+    return editCell(cell, o[k], k === 'command' ? 80 : 200, v => { byId(data.orders, o.id)[k] = v; });
+  }
+  if (e.target.closest('button, a, input')) return undefined;
+  const yr = e.target.closest('tr.yrow'), ev = e.target.closest('tr.evrow');
+  if (!yr && !ev) return undefined;
+  const set = yr ? yrOpen : evOpen, id = +(yr ? yr.dataset.yr : ev.dataset.id);
+  if (set.has(id)) set.delete(id); else set.add(id);
+  return render();
+}
 
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
-  if (!el || !Object.hasOwn(actions, el.dataset.act)) return;
+  if (!el) { if (data && store) rowClick(e); return undefined; }
+  if (!Object.hasOwn(actions, el.dataset.act)) return undefined;
   const act = el.dataset.act;
   e.preventDefault();
   if (!canWrite && !READ_ONLY_OK.has(act)) return toast(READ_ONLY_MSG, true);
-  if (!data && !NO_DATA_OK.has(act)) return;
-  run(() => actions[act](el));
+  if (!data && !NO_DATA_OK.has(act)) return undefined;
+  return run(() => actions[act](el));
 });
+document.addEventListener('input', e => { if (e.target.id === 'fh-date') fhDate = e.target.value; });
 
 document.addEventListener('submit', e => {
   const form = e.target.closest('form[data-form]');
@@ -927,13 +991,11 @@ document.addEventListener('submit', e => {
   if (!data) return;
   const f = Object.fromEntries(new FormData(form));
   run(async () => {
-    if (form.dataset.form === 'duty') {
-      data.duty.push({ id: nextId(data.duty), date: f.date, kind: f.kind, periods: +f.periods || 1, paid_periods: 0, status: 'pending', les_id: null, note: f.note });
-      await commit();
-    } else if (form.dataset.form === 'sched') {
-      if (!data.schedule.some(s => s.date === f.date)) data.schedule.push({ date: f.date, periods: +f.periods || 2 });
-      materializeDrills(data);
-      await commit();
+    if (form.dataset.form === 'profile') {
+      const { show_uc: uc, ...fields } = f;
+      data.profile = { ...data.profile, ...fields };
+      data.show_uc = !!uc;
+      await commit('Saved');
     } else if (form.dataset.form === 'order') {
       if (f.start && f.end && f.end < f.start) return toast('End date is before the start date', true);
       if (!f.start !== !f.end) return toast('Enter both dates, or neither (then days)', true);
@@ -950,17 +1012,17 @@ document.addEventListener('submit', e => {
       orderQueue = left; // only once saved: a failed save keeps the form and the queue
       const more = await nextOrder();
       toast([`${added > 1 ? `${added} orders` : 'Order'} saved${n ? `; ${plural(n, 'LES payment')} now matched` : ''}`, ...more, orderDraft ? `${plural(orderQueue.length + 1, 'order')} left to check` : ''].filter(Boolean).join(' · '));
-    } else if (form.dataset.form === 'eval') {
-      const files = [...form.querySelector('input[type=file]').files];
-      if (!files.length) return toast('Choose a PDF', true);
-      toast(...await saveEvals(files, f.label.trim()));
     }
   });
 });
 
 document.addEventListener('change', e => {
   const el = e.target;
-  const kind = el.id === 'restore-file' ? 'restore' : el.id === 'sig-file' ? 'sig' : el.dataset.pick ? 'pick' : el.dataset.field ? 'field' : el.dataset.year ? 'year' : el.dataset.adt ? 'adt' : el.dataset.eval ? 'period' : null;
+  if (el.id === 'show-at') {
+    try { localStorage.setItem('navy-show-at', el.checked ? '1' : '0'); } catch { /* private mode */ }
+    return render();
+  }
+  const kind = el.id === 'restore-file' ? 'restore' : el.id === 'sig-file' ? el.dataset.mode : el.dataset.pick ? 'pick' : el.dataset.adt ? 'adt' : null;
   if (!kind) return;
   const files = el.files ? [...el.files] : [];
   if (el.type === 'file') el.value = ''; // the same file can be chosen again
@@ -982,33 +1044,24 @@ document.addEventListener('change', e => {
       await checkPdf(files[0]);
       let text = '';
       try { text = await pdfToText(files[0]); } catch (e) { console.warn('no readable text', e); } // attached anyway
-      const sdn = isSigPage(text) ? parseSig(text).sdn : '';
-      const same = x => x.sdn && sdnKey(x.sdn) === sdnKey(sdn);
-      const other = sdn && !same(o) && data.orders.find(same);
-      if (other && !confirm(`This signature page's SDN belongs to a different order (${typeName(other.type)} ${fmt(other.start)}). Attach it here anyway?`)) return;
-      await attachSig(o, files[0]);
-      await commit('Signed copy attached');
-    } else if (kind === 'field') {
-      const [a, b] = el.dataset.field.split('.');
-      const v = el.type === 'checkbox' ? el.checked : el.type === 'number' ? num(el.value) ?? '' : el.value;
-      if (a === 'profile' && b && Object.hasOwn(data.profile, b)) data.profile[b] = v;
-      else if (a === 'uc_rate') data.uc_rate = num(el.value);
-      else if (a === 'show_uc') data.show_uc = !!v;
-      await commit();
-    } else if (kind === 'year') {
-      const y = byId(data.years, el.dataset.year), k = el.dataset.k;
-      if (!y || !['from_date', 'to_date', 'asosh_as_of', 'in_progress', 'drills', 'corr_courses', 'membership', 'active_duty_pts', 'at_adt_pts', 'total_pts'].includes(k)) return;
-      if (el.type === 'date' && !el.value && k !== 'asosh_as_of') { render(); return toast('An anniversary year needs both dates.', true); }
-      y[k] = el.type === 'checkbox' ? (el.checked ? 1 : 0) : el.type === 'date' ? el.value || null : k === 'total_pts' ? num(el.value) : num(el.value) ?? 0;
-      await commit();
-    } else if (kind === 'period') {
-      const e = byId(data.evals, el.dataset.eval), k = el.dataset.k;
-      if (!e || !['period_from', 'period_to'].includes(k)) return;
-      if (el.value && el.value < '1940') return; // the year is still being typed
-      const next = { ...e, [k]: el.value || null };
-      if (next.period_from && next.period_to && next.period_to < next.period_from) { render(); return toast('The period ends before it starts.', true); }
-      e[k] = next[k];
-      await commit();
+      await attachSigPage(o, files[0], text);
+    } else if (kind === 'doc' && files[0]) {
+      const o = byId(data.orders, el.dataset.id), f = files[0];
+      if (!o) throw new Error('That order no longer exists.');
+      await checkPdf(f);
+      let text = '';
+      try { text = await pdfToText(f); } catch (e) { console.warn('no readable text', e); }
+      if (isSigPage(text)) return attachSigPage(o, f, text);
+      const sha = await sha256(f);
+      for (const path of o.docs) {
+        const b = await store.getFile(path);
+        if (b && (await sha256(b)) === sha) return toast('That PDF is already attached');
+      }
+      if (o.docs.length >= 20) return toast('This order already has 20 documents', true);
+      const p = await freePath(store, `Orders/${safeName(`${o.start || 'undated'} ${o.type} ${o.order_no || ''}`)}.pdf`);
+      await store.putFile(p, asPdf(f));
+      o.docs.push(p);
+      await commit('PDF attached');
     } else if (kind === 'adt') {
       const s = data.adt_schools[+el.dataset.adt];
       if (!s || !['name', 'days'].includes(el.dataset.k)) return;

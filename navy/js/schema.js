@@ -1,6 +1,5 @@
 // Validation for everything that comes from storage or a backup file. Data is coerced to the expected shape, so a damaged
 // or hostile data.json can't crash the app, inject markup, or point the tracker at files outside its own folders.
-import { PAY_2026 } from './navy.js';
 import { addDays, addYears } from './dates.js';
 
 export const DATA_VERSION = 2;
@@ -65,6 +64,19 @@ function parsedLes(raw) {
   };
 }
 
+// What was read from an eval's text. Every field is optional; missing or unusable ones are null. -> object, or null if none.
+function parsedEval(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const text = (v, max) => str(v, max) || null;
+  return {
+    rate: text(raw.rate, 10), occasion: text(raw.occasion, 80), promo: text(raw.promo, 20), promo_n: int(raw.promo_n, null, 0, 999),
+    promo_total: int(raw.promo_total, null, 0, 999), trait_avg: numOr(raw.trait_avg, null, 0, 5), senior: text(raw.senior, 80),
+    traits: arr(raw.traits, 20).map(obj).map(t => ({ name: str(t.name, 60), grade: typeof t.grade === 'string' ? text(t.grade, 10) : numOr(t.grade, null, 0, 5) }))
+      .filter(t => t.name),
+    warnings: arr(raw.warnings, 20).map(w => str(w, 120)).filter(Boolean),
+  };
+}
+
 // -> clean data. Throws only if `raw` isn't tracker data at all, or was written by a newer version.
 // `report.dropped` counts entries that were unusable and left out.
 export function sanitize(raw, report = {}) {
@@ -75,10 +87,11 @@ export function sanitize(raw, report = {}) {
   const keep = x => { if (!x) report.dropped++; return !!x; };
   const p = obj(raw.profile);
   const profile = {
-    name: str(p.name, 80), rate: oneOf(p.rate, Object.keys(PAY_2026), 'E-6'), plan: oneOf(p.plan, ['BRS', 'High-3'], 'BRS'),
+    name: str(p.name, 80), rate: typeof p.rate === 'string' && /^[A-Za-z0-9-]{1,10}$/.test(p.rate) ? p.rate : 'E-6', plan: oneOf(p.plan, ['BRS', 'High-3'], 'BRS'),
     birth_month: int(p.birth_month, '', 1, 12), birth_year: int(p.birth_year, '', 1900, 2100), high36: numOr(p.high36, '', 0, 1e6),
     gi_used: numOr(p.gi_used, 0, 0, 36), gi_transferred: numOr(p.gi_transferred, 0, 0, 36), join_date: isoOr(p.join_date, ''),
     planned_adt_days_per_year: numOr(p.planned_adt_days_per_year, '', 0, 366),
+    dependent_label: str(p.dependent_label, 30), dependent_grade: int(p.dependent_grade, '', 1, 12),
   };
   const years = withIds(arr(raw.years, LIMIT.years).map(obj).map(y => {
     const from = isoOr(y.from_date);
@@ -130,7 +143,7 @@ export function sanitize(raw, report = {}) {
     if (!pathOr(e.file)) return null;
     let from = isoOr(e.period_from), to = isoOr(e.period_to);
     if (from && to && to < from) from = to = null;
-    return { id: e.id, date: isoOr(e.date, ''), label: str(e.label, 120), file: e.file, period_from: from, period_to: to };
+    return { id: e.id, date: isoOr(e.date, ''), label: str(e.label, 120), file: e.file, period_from: from, period_to: to, parsed: parsedEval(e.parsed) };
   }).filter(keep));
   return {
     version: DATA_VERSION, demo: !!raw.demo, profile, years, orders, duty, schedule, les, alerts, evals,
