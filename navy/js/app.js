@@ -481,12 +481,39 @@ async function importLesFiles(files) {
 
 function openOrderDraft(f, text) {
   const [c, w] = parseOrders(text);
+  const over = c.start && c.end && data.orders.find(o => o.start && o.end && c.start <= o.end && c.end >= o.start);
+  if (over) w.push(`These dates overlap orders you already have (${typeName(over.type)} ${fmt(over.start)}–${fmt(over.end)}). Saving both counts the shared days twice.`);
   orderDraft = { ...c, warnings: w, early_retire_counts: 'unknown', sdn: ordersSdn(text) };
   pendingOrderFile = f;
   editOrderId = null;
   ui.orders = true;
   render();
   document.querySelector('[data-form="order"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+// A second PDF for orders already saved (same dates, e.g. a modification) is attached to them, never saved as another order.
+async function attachToSaved(files, texts) {
+  const msgs = [], rest = [];
+  let saved = 0;
+  for (const f of files) {
+    const [c] = parseOrders(texts.get(f)), o = c.start && c.end && data.orders.find(x => x.start === c.start && x.end === c.end);
+    if (!o) { rest.push(f); continue; }
+    const name = `${typeName(o.type)} ${fmt(o.start)}`, sha = await sha256(f);
+    let same = false;
+    for (const path of o.docs) {
+      const b = await store.getFile(path);
+      if (b && (await sha256(b)) === sha) same = true;
+    }
+    if (same) { msgs.push(`${f.name}: already attached to ${name}`); continue; }
+    if (o.docs.length >= 20) { msgs.push(`${f.name}: ${name} already has 20 documents`); continue; }
+    const p = await freePath(store, `Orders/${safeName(`${o.start} ${o.type} ${o.order_no || ''}`)}.pdf`);
+    await store.putFile(p, asPdf(f));
+    o.docs.push(p);
+    saved++;
+    msgs.push(`${f.name}: attached to your saved ${name} orders`);
+  }
+  if (saved) await commit();
+  return [msgs.join(' · '), !saved, rest];
 }
 
 async function attachSig(o, f) {
@@ -633,6 +660,11 @@ async function importFiles(files) {
     else if (choice === 'eval') await step([f], saveEvals);
     else msgs.push(`${f.name}: skipped, nothing saved`);
   }
+  await step(found.orders, async list => {
+    const r = await attachToSaved(list, texts);
+    found.orders = r[2];
+    return r;
+  });
   if (found.orders.length) { // last, because it opens the form
     const [first, ...others] = found.orders;
     openOrderDraft(first, texts.get(first));
