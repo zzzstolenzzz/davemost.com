@@ -15,7 +15,7 @@ import { docKind } from './doc-kind.js';
 import * as auto from './auto-backup.js';
 import { importLes, repairRangeAlerts, lesPaidText } from './les-match.js';
 import {
-  compute, pendingExtras, materializeDrills, ucWeek, plannedDrillPts, orderDays, orderStatus, orderCounts, isUnverified, nextId,
+  compute, pendingExtras, drillWeekends, materializeDrills, ucWeek, plannedDrillPts, orderDays, orderStatus, orderCounts, isUnverified, nextId,
   ORDER_TYPES, ELST, ELST_LABEL, AT_TYPES, TYPE_ALIASES, PAY_2026, TARGET, INACTIVE_CAP,
 } from './navy.js';
 import { diffDays, todayIso, fmt, addYears, addDays } from './dates.js';
@@ -298,7 +298,14 @@ function dutyPanel() {
   const orderRows = data.orders.filter(o => o.start && o.end && (AT_TYPES.includes(TYPE_ALIASES[o.type] ?? o.type) || orderCounts(o) === 'yes') && o.end >= addDays(t, -400))
     .map(o => ({ ro: true, date: o.start, end: o.end, kind: `${typeName(o.type)} orders`, status: o.paid_les_id && !o.paid_through ? 'paid' : orderStatus(o, t) === 'upcoming' ? 'upcoming' : 'pending',
       les: lesById(o.paid_les_id), note: [o.command, o.order_no ? `Order ${o.order_no}` : '', o.paid_through ? `paid through ${fmt(o.paid_through)}` : ''].filter(Boolean).join(' · ') }));
-  const rows = [...data.duty.map(d => ({ ...d, les: lesById(d.les_id), status: d.date > t && d.status !== 'paid' ? 'upcoming' : d.status })), ...orderRows]
+  const dutyRow = d => ({ ...d, les: lesById(d.les_id), status: d.date > t && d.status !== 'paid' ? 'upcoming' : d.status });
+  const weekend = g => { // consecutive drill days share one row; its buttons act on all of them
+    const a = dutyRow(g[0]), end = g.at(-1).date, sum = f => g.reduce((n, d) => n + f(d), 0), oneLes = g.every(d => d.les_id === a.les_id);
+    const notes = new Set(g.map(d => d.note).filter(n => n && !(oneLes && a.les && n.startsWith('added from LES')))); // the badge already names that LES
+    return { ...a, id: g.map(d => d.id).join(','), end: g.length > 1 ? end : null, periods: sum(d => d.periods || 1), paid_periods: sum(d => (d.status === 'paid' ? d.periods || 1 : d.paid_periods || 0)),
+      status: g.every(d => d.status === 'paid') ? 'paid' : end > t ? 'upcoming' : 'pending', note: [...notes].join(' · '), docs: g.flatMap(d => d.docs || []) };
+  };
+  const rows = [...drillWeekends(data.duty).map(weekend), ...data.duty.filter(d => d.kind !== 'drill').map(dutyRow), ...orderRows]
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
   const sched = data.schedule.filter(s => s.date > t);
   const planned = plannedDrillPts(data, t);
@@ -319,7 +326,7 @@ function dutyPanel() {
     <table class="grid"><thead><tr><th>Date</th><th>Kind</th><th>Periods</th><th>Status</th><th>Note</th><th></th></tr></thead><tbody>
     ${rows.map(r => r.ro
       ? `<tr class="ro"><td>${fmt(r.date)}–${fmt(r.end)}</td><td>${esc(r.kind)}</td><td></td><td>${badge(r.status, r.les)}</td><td>${esc(r.note)}</td><td></td></tr>`
-      : `<tr><td>${fmt(r.date)}</td><td>${esc(KINDS[r.kind] || r.kind)}</td><td>${r.kind === 'drill' && r.status !== 'paid' && r.paid_periods ? `${esc(r.paid_periods)}/` : ''}${esc(r.periods ?? '')}</td>
+      : `<tr><td>${r.end ? `${fmt(r.date).slice(0, 5)}–${fmt(r.end)}` : fmt(r.date)}</td><td>${r.end ? 'Drill weekend' : esc(KINDS[r.kind] || r.kind)}</td><td>${r.kind === 'drill' && r.status !== 'paid' && r.paid_periods ? `${esc(r.paid_periods)}/` : ''}${esc(r.periods ?? '')}</td>
         <td>${badge(r.status, r.les, r.status !== 'upcoming' ? r.id : null)}</td><td>${esc(r.note)}</td><td class="r">${(r.docs || []).map(p => `<button class="link" data-act="open" data-path="${esc(p)}">PDF</button>`).join(' ')} <button class="x" data-act="del-duty" data-id="${esc(r.id)}" title="Delete">×</button></td></tr>`).join('')
       || '<tr><td colspan="6" class="muted">Nothing logged yet. Add drill dates below; past dates become pending rows automatically.</td></tr>'}</tbody></table>
     <h3>Drill schedule <span class="muted small">${planned ? `${esc(planned)} periods still ahead this fiscal year` : ''}</span></h3>
@@ -732,6 +739,7 @@ async function deleteFiles(paths) { // after the data change is saved; a leftove
 
 // ---------------- actions ----------------
 const byId = (arr, id) => arr.find(x => x.id === +id);
+const dutyOf = el => el.dataset.id.split(',').map(id => byId(data.duty, id)); // a drill weekend's row holds several days
 const listSome = a => a.slice(0, 6).join('\n') + (a.length > 6 ? '\n…' : '');
 const confirmTxt = (msg, word) => (prompt(`${msg}\n\nType ${word} to confirm.`) || '').trim().toUpperCase() === word;
 const hasRealData = () => data && !data.demo && (data.years.length || data.orders.length || data.duty.length || data.les.length || data.evals.length);
@@ -835,16 +843,19 @@ const actions = {
   },
   async dismiss(el) { byId(data.alerts, el.dataset.id).dismissed = 1; await commit(); },
   async 'del-duty'(el) {
-    const d = byId(data.duty, el.dataset.id), docs = d.docs || [];
-    if (docs.length && !confirm(`Delete the ${fmt(d.date)} entry and its attached PDFs?`)) return;
-    data.duty = data.duty.filter(x => x !== d);
+    const ds = dutyOf(el), docs = ds.flatMap(d => d.docs || []);
+    if (ds.length > 1 && !confirm(`Delete all ${ds.length} drill days, ${fmt(ds[0].date)}–${fmt(ds.at(-1).date)}?`)) return;
+    if (docs.length && !confirm(`Delete the ${fmt(ds[0].date)} entry and its attached PDFs?`)) return;
+    data.duty = data.duty.filter(x => !ds.includes(x));
     await commit();
     await deleteFiles(docs);
   },
   async 'toggle-paid'(el) {
-    const d = byId(data.duty, el.dataset.id);
-    if (d.status === 'paid') Object.assign(d, { status: 'pending', paid_periods: 0, les_id: null });
-    else Object.assign(d, { status: 'paid', paid_periods: d.periods, note: d.note || 'marked paid by hand' });
+    const ds = dutyOf(el), paid = ds.every(d => d.status === 'paid');
+    for (const d of ds) {
+      if (paid) Object.assign(d, { status: 'pending', paid_periods: 0, les_id: null });
+      else if (d.status !== 'paid') Object.assign(d, { status: 'paid', paid_periods: d.periods, note: d.note || 'marked paid by hand' });
+    }
     await commit();
   },
   async 'del-sched'(el) { data.schedule = data.schedule.filter(s => s.date !== el.dataset.date); await commit(); },

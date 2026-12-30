@@ -272,6 +272,16 @@ export function pendingExtras(years, funerals, drills, training = [], nonpaid = 
 export const OVERDUE_DAYS = 30;
 export const fyEnd = today => `${year(today) + (month(today) >= 10 ? 1 : 0)}-09-30`;
 
+// Drill rows on consecutive days, grouped (display only: the data stays one row per day). -> [[row, ...], ...] oldest first
+export function drillWeekends(duty) {
+  const out = [];
+  for (const d of duty.filter(x => x.kind === 'drill').sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))) {
+    const g = out.at(-1);
+    if (g && diffDays(g.at(-1).date, d.date) <= 1) g.push(d); else out.push([d]);
+  }
+  return out;
+}
+
 // Scheduled dates up to today with no drill duty row get a pending row. Mutates data.duty; returns the count added.
 export function materializeDrills(data, today = todayIso()) {
   let n = 0;
